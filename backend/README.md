@@ -47,23 +47,12 @@ npm start
 `npm test` lance les tests, dont un scénario complet sur un PostgreSQL temporaire
 (paquet `embedded-postgres`, rien n'est installé sur la machine).
 
-Ne publiez jamais l'URL PostgreSQL réelle dans GitHub. En production, définissez
-`DATABASE_URL` comme variable secrète dans Coolify et utilisez le nom interne du
-service PostgreSQL sur le réseau Coolify. N'exposez pas directement le port de
-PostgreSQL sur Internet.
+## Déploiement
 
-## Coolify
+L'API tourne dans l'image construite par `backend/Dockerfile`. Voir
+[DEPLOIEMENT.md](../DEPLOIEMENT.md). Variables :
 
-- Dépôt : `Doumbia1998/sylla-transit-dakar`
-- Répertoire de base : `/backend`
-- Pack de construction : Nixpacks
-- Port interne : `3000`
-- Commande de démarrage : `npm start`
-- Domaine API : `https://api.VOTRE-DOMAINE`
-- Variables :
-  - `DATABASE_URL` : URL interne PostgreSQL (secrète)
-  - `DATABASE_SSL` : `false` sur le réseau privé Coolify, sinon `true` si PostgreSQL exige TLS
-  - `CORS_ORIGINS` : `https://erp.VOTRE-DOMAINE` (origines web autorisées, séparées par des virgules)
-  - `ADMIN_INITIAL_PASSWORD` : mot de passe du premier compte `admin` (secret, 8 caractères minimum)
-
-Après déploiement, vérifier `https://api.VOTRE-DOMAINE/health` puis `/ready`.
+- `DATABASE_URL` : URL PostgreSQL (secrète, jamais dans GitHub)
+- `DATABASE_SSL` : `false` sur le réseau privé du serveur, `true` si PostgreSQL exige TLS
+- `CORS_ORIGINS` : origines web autorisées, séparées par des virgules
+- `ADMIN_INITIAL_PASSWORD` : mot de passe du premier compte `admin` (secret, 8 caractères minimum)

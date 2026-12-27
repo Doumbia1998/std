@@ -4,65 +4,77 @@ Installation neuve : nouveau VPS, nouveau domaine, nouvelle base vide.
 Ce projet ne doit utiliser aucune adresse, base ou serveur de l'ancien projet.
 Remplacez partout `VOTRE-DOMAINE` par le domaine acheté.
 
+GitHub construit l'application et l'API. Le VPS les télécharge et les fait tourner :
+un petit serveur comme Hostinger KVM 1 (1 vCPU, 4 Go de RAM) convient pour commencer.
+Coolify n'est pas utilisé, car il demande au moins 2 vCPU.
+
 ## 1. Acheter
 
-- **VPS** : 4 vCPU, 8 Go de RAM, 80 Go de disque SSD, Ubuntu 24.04 LTS (64 bits).
-  Coolify demande au minimum 2 vCPU, 2 Go de RAM et 10 Go de disque ; la marge sert
-  à construire l'interface Flutter sur le serveur et à la base de données.
-- **Domaine** : un seul suffit, les adresses ci-dessous sont des sous-domaines gratuits.
+- **VPS** : Hostinger KVM 1, système **Ubuntu 24.04 LTS** sans panneau.
+- **Domaine** : un seul suffit, `erp` et `api` sont des sous-domaines gratuits.
 
 ## 2. Adresses (DNS)
 
-Chez le vendeur du domaine, créez ces enregistrements vers l'adresse IP du nouveau VPS :
+Chez le vendeur du domaine, créez deux enregistrements vers l'adresse IP du nouveau VPS :
 
 | Type | Nom | Usage |
 |---|---|---|
 | A | `erp` | Application : `https://erp.VOTRE-DOMAINE` |
 | A | `api` | API : `https://api.VOTRE-DOMAINE` |
-| A | `coolify` | Tableau de bord Coolify (facultatif) |
 
-## 3. Installer Coolify
+Si le VPS a un pare-feu, ouvrez les ports 22, 80 et 443.
 
-Sur le VPS, en `root` :
+## 3. Construire sur GitHub
+
+1. Dans le dépôt : **Settings > Secrets and variables > Actions > Variables >
+   New repository variable**. Nom : `API_BASE_URL`. Valeur : `https://api.VOTRE-DOMAINE`
+   (sans `/` à la fin).
+2. **Actions > Images Docker > Run workflow**, sur la branche `main`.
+3. Attendez que les deux constructions soient vertes.
+
+## 4. Autoriser le VPS à télécharger les images
+
+Sur GitHub : **Settings (de votre compte) > Developer settings > Personal access tokens >
+Tokens (classic)**. Créez un jeton avec le seul droit `read:packages`
+(et `repo` si le dépôt est privé). Gardez-le secret.
+
+## 5. Installer sur le VPS
+
+En `root` :
 
 ```bash
-curl -fsSL https://cdn.coollabs.io/coolify/install.sh | bash
+curl -fsSL https://get.docker.com | sh
+docker login ghcr.io -u Doumbia1998        # collez le jeton comme mot de passe
+git clone https://github.com/Doumbia1998/sylla-transit-dakar.git /opt/sylla
+cd /opt/sylla/deploy
+cp .env.example .env && chmod 600 .env
+openssl rand -hex 24                       # à copier dans POSTGRES_PASSWORD
+nano .env                                  # domaine et mots de passe
+docker compose up -d
 ```
 
-Ouvrez ensuite `http://IP-DU-VPS:8000` et créez tout de suite le compte administrateur :
-la première personne qui s'inscrit devient administrateur.
+Le certificat HTTPS et les tables de la base sont créés automatiquement.
+Vérifiez `https://api.VOTRE-DOMAINE/ready`, puis ouvrez `https://erp.VOTRE-DOMAINE`
+et connectez-vous avec le compte `admin`.
 
-## 4. Base de données
+Ne changez plus `POSTGRES_PASSWORD` après le premier démarrage : la base garde l'ancien.
 
-Dans Coolify, créez une base **PostgreSQL** neuve. Ne la rendez pas publique.
-Copiez son URL **interne**. Activez les sauvegardes planifiées.
+## 6. Sauvegarder
 
-## 5. API
+Chaque nuit à 2 h (heure du serveur), avec 14 copies conservées :
 
-- Dépôt : `Doumbia1998/sylla-transit-dakar`, branche `main`
-- Base Directory : `/backend`
-- Build pack : Nixpacks, commande de démarrage `npm start`
-- Port interne : `3000`
-- Domaine : `https://api.VOTRE-DOMAINE`
-- Variables :
-  - `DATABASE_URL` : URL interne de la nouvelle base (secrète)
-  - `DATABASE_SSL` : `false`
-  - `CORS_ORIGINS` : `https://erp.VOTRE-DOMAINE`
-  - `ADMIN_INITIAL_PASSWORD` : mot de passe du compte `admin` (secret, 8 caractères minimum)
+```bash
+(crontab -l 2>/dev/null; echo "0 2 * * * /opt/sylla/deploy/sauvegarde.sh") | crontab -
+```
 
-Les tables sont créées automatiquement au premier démarrage.
-Vérifiez `https://api.VOTRE-DOMAINE/health`, puis `/ready`.
+Les copies sont dans `/root/sauvegardes`, sur le VPS lui-même. Téléchargez-en une
+régulièrement ailleurs, sinon une panne du VPS les emporterait aussi.
 
-## 6. Application web
+## 7. Mettre à jour
 
-- Même dépôt, même branche, Base Directory : `/`
-- Build pack : Dockerfile
-- Port interne : `80`
-- Domaine : `https://erp.VOTRE-DOMAINE`
-- Variable disponible pendant la construction : `API_BASE_URL` = `https://api.VOTRE-DOMAINE`
-  (sans `/` à la fin)
+Après une fusion dans `main`, attendez la fin d'« Images Docker » sur GitHub, puis :
 
-Sans `API_BASE_URL`, la construction s'arrête : l'application ne peut pas se connecter
-à une autre API par défaut.
-
-Ouvrez `https://erp.VOTRE-DOMAINE` et connectez-vous avec le compte `admin`.
+```bash
+cd /opt/sylla && git pull && cd deploy && ./sauvegarde.sh
+docker compose pull && docker compose up -d
+```

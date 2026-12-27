@@ -1,0 +1,40 @@
+# Construit les images de l'application et de l'API sur GitHub, pour que le VPS
+# n'ait qu'à les télécharger. Sur une pull request, elles sont construites sans être publiées.
+name: Images Docker
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    # Rien n'est publié tant que la variable API_BASE_URL du dépôt n'est pas définie.
+    if: github.event_name == 'pull_request' || vars.API_BASE_URL != ''
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - nom: web
+            contexte: .
+          - nom: api
+            contexte: backend
+    env:
+      IMAGE: ghcr.io/doumbia1998/sylla-transit-dakar-${{ matrix.nom }}:latest
+      API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.example.test' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire l'image
+        run: docker build --build-arg API_BASE_URL="$API_BASE_URL" -t "$IMAGE" "${{ matrix.contexte }}"
+      - name: Publier l'image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE"

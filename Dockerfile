@@ -1,4 +1,4 @@
-# Interface web Flutter de Sylla Transit Dakar (déployée via Coolify, voir DEPLOIEMENT.md)
+# Interface web Flutter de Sylla Transit Dakar (voir DEPLOIEMENT.md)
 
 FROM ghcr.io/cirruslabs/flutter:3.41.3 AS build
 WORKDIR /app

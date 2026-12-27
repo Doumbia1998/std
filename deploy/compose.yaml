@@ -1,0 +1,51 @@
+# Serveur de Sylla Transit Dakar. Les réglages sont lus dans deploy/.env (voir .env.example).
+name: sylla-transit-dakar
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAINE: ${DOMAINE:?DOMAINE manquant dans .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [web, api]
+
+  web:
+    image: ghcr.io/doumbia1998/sylla-transit-dakar-web:latest
+    restart: unless-stopped
+
+  api:
+    image: ghcr.io/doumbia1998/sylla-transit-dakar-api:latest
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      DATABASE_URL: postgresql://sylla:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@db:5432/sylla
+      DATABASE_SSL: "false"
+      CORS_ORIGINS: https://erp.${DOMAINE}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?ADMIN_INITIAL_PASSWORD manquant dans .env}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Aucun port publié : la base n'est joignable que par l'API.
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sylla
+      POSTGRES_DB: sylla
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sylla -d sylla"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  caddy_data:
+  db_data:
