@@ -1,7 +1,7 @@
 # API Sylla Transit ERP
 
 API Node.js (Express) qui enregistre les données de l'ERP dans PostgreSQL.
-Elle est déployée séparément de l'interface Flutter (`erp.stt-ml.com`).
+Elle est déployée séparément de l'interface Flutter.
 
 Au démarrage, l'API :
 
@@ -59,11 +59,11 @@ PostgreSQL sur Internet.
 - Pack de construction : Nixpacks
 - Port interne : `3000`
 - Commande de démarrage : `npm start`
-- Domaine API : `https://api.stt-ml.com`
+- Domaine API : `https://api.VOTRE-DOMAINE`
 - Variables :
   - `DATABASE_URL` : URL interne PostgreSQL (secrète)
   - `DATABASE_SSL` : `false` sur le réseau privé Coolify, sinon `true` si PostgreSQL exige TLS
-  - `CORS_ORIGINS` : `https://erp.stt-ml.com` (origines web autorisées, séparées par des virgules)
+  - `CORS_ORIGINS` : `https://erp.VOTRE-DOMAINE` (origines web autorisées, séparées par des virgules)
   - `ADMIN_INITIAL_PASSWORD` : mot de passe du premier compte `admin` (secret, 8 caractères minimum)
 
-Après déploiement, vérifier `https://api.stt-ml.com/health` puis `/ready`.
+Après déploiement, vérifier `https://api.VOTRE-DOMAINE/health` puis `/ready`.

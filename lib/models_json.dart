@@ -1,4 +1,4 @@
-// Conversion JSON des modèles pour les échanges avec l'API (api.stt-ml.com).
+// Conversion JSON des modèles pour les échanges avec l'API.
 import 'models.dart';
 
 double _num(Object? value) => (value as num?)?.toDouble() ?? 0;
