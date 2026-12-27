@@ -1,8 +1,8 @@
 // Test de bout en bout contre une vraie API (ignoré sans adresse) :
 // flutter test test/api_integration_test.dart --dart-define=API_TEST_URL=http://127.0.0.1:3099 --dart-define=API_TEST_PASSWORD=...
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stt/erp_backend.dart';
-import 'package:stt/models.dart';
+import 'package:sylla_transit_dakar/erp_backend.dart';
+import 'package:sylla_transit_dakar/models.dart';
 
 const _url = String.fromEnvironment('API_TEST_URL');
 const _password = String.fromEnvironment('API_TEST_PASSWORD');

@@ -54,7 +54,7 @@ PostgreSQL sur Internet.
 
 ## Coolify
 
-- Dépôt : `Doumbia1998/stt-erp`
+- Dépôt : `Doumbia1998/sylla-transit-dakar`
 - Répertoire de base : `/backend`
 - Pack de construction : Nixpacks
 - Port interne : `3000`

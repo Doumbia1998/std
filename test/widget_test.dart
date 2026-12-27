@@ -9,8 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 
-import 'package:stt/main.dart';
-import 'package:stt/models_json.dart';
+import 'package:sylla_transit_dakar/main.dart';
+import 'package:sylla_transit_dakar/models_json.dart';
 
 void main() {
   // Les tests n'appellent pas l'API : les données restent en mémoire.

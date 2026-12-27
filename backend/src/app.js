@@ -60,7 +60,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   });
 
   app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'stt-erp-api' });
+    res.json({ status: 'ok', service: 'sylla-transit-dakar-api' });
   });
 
   app.get('/ready', async (_req, res, next) => {
@@ -80,7 +80,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   });
 
   app.get('/api/v1', (_req, res) => {
-    res.json({ service: 'stt-erp-api', version: 'v1' });
+    res.json({ service: 'sylla-transit-dakar-api', version: 'v1' });
   });
 
   const api = express.Router();

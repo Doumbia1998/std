@@ -1,5 +1,5 @@
-name: stt
-description: "A new Flutter project."
+name: sylla_transit_dakar
+description: "Sylla Transit Dakar - suivi des dossiers de transit."
 publish_to: 'none'
 
 version: 1.0.0+1
