@@ -23,6 +23,7 @@ const MODULES = [
   'Enquête',
   'Dépenses & Frais',
   'Caisse',
+  'Suivi logistique',
 ];
 
 // Sert à comparer un mot de passe même quand l'identifiant n'existe pas (temps constant).

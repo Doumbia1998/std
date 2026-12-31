@@ -1107,3 +1107,139 @@ double soldeCaisse(String caisse, Iterable<CaisseMouvement> mouvements) =>
       caisse,
       mouvements,
     ).fold(0, (s, e) => s + e.recette - e.depense);
+
+// --- Suivi logistique ---
+
+// Jours accordés après le chargement du camion pour rendre le conteneur vide.
+const joursDetention = 23;
+
+// Ce qui permet de retirer la marchandise (mêmes codes que le serveur).
+enum DocumentBl {
+  telex('Télex'),
+  original('Original'),
+  waybill('Waybill');
+
+  final String label;
+  const DocumentBl(this.label);
+}
+
+// Suivi d'un BL (un dossier) : télex ou original, BAD et surestaries.
+class SuiviDossier {
+  final String dossierId;
+  final String compagnie;
+  final DocumentBl document;
+  // Date et auteur de la confirmation du télex, ou de la réception de tous les
+  // originaux ('' : pas encore).
+  final String telexLe;
+  final String telexPar;
+  final String declareeLe;
+  // Bon à délivrer.
+  final String badLe;
+  // '' : la date d'arrivée du bateau est celle du dossier.
+  final String dateArrivee;
+  // Jours gratuits de la compagnie maritime (null : pas encore saisis).
+  final int? joursFranchise;
+  final String observations;
+  // Personne qui suit le dossier jusqu'au chargement ('' : à attribuer).
+  final String responsableId;
+  final int version;
+
+  const SuiviDossier({
+    required this.dossierId,
+    this.compagnie = '',
+    this.document = DocumentBl.telex,
+    this.telexLe = '',
+    this.telexPar = '',
+    this.declareeLe = '',
+    this.badLe = '',
+    this.dateArrivee = '',
+    this.joursFranchise,
+    this.observations = '',
+    this.responsableId = '',
+    this.version = 0,
+  });
+
+  bool get telexConfirme => telexLe.isNotEmpty;
+  // Un waybill n'attend rien, et le BAD prouve que les documents sont en règle.
+  bool get documentsOk =>
+      document == DocumentBl.waybill || telexConfirme || badLe.isNotEmpty;
+}
+
+// Qui prend le relais pour facturer, puis pour clôturer ('' : le responsable
+// du dossier continue).
+class SuiviParametres {
+  final String facturationId;
+  final String clotureId;
+
+  const SuiviParametres({this.facturationId = '', this.clotureId = ''});
+}
+
+// Suivi d'un conteneur : chargement du camion et retour du conteneur vide.
+class SuiviConteneur {
+  final String dossierId;
+  final String numero;
+  final String dateChargement;
+  final String dateRetour;
+  final String plaque;
+  final String chauffeur;
+  final String telephone;
+  final int version;
+
+  const SuiviConteneur({
+    required this.dossierId,
+    required this.numero,
+    this.dateChargement = '',
+    this.dateRetour = '',
+    this.plaque = '',
+    this.chauffeur = '',
+    this.telephone = '',
+    this.version = 0,
+  });
+
+  // Même règle que le serveur : majuscules, sans espace.
+  static String normaliser(String numero) =>
+      numero.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+}
+
+// Appel passé à un chauffeur pour le retour du conteneur.
+class SuiviAppel {
+  final String dossierId;
+  final String numero;
+  final String reponse;
+  final String auteur;
+  // « jj/mm/aaaa hh:mm »
+  final String date;
+
+  const SuiviAppel({
+    required this.dossierId,
+    required this.numero,
+    required this.reponse,
+    this.auteur = '',
+    this.date = '',
+  });
+}
+
+// Un numéro de facture pour plusieurs BL. Les montants restent dans la facture
+// client de chaque dossier : c'est elle que la caisse encaisse.
+class FactureGroupee {
+  final String id;
+  final String reference;
+  // Société à qui la facture est adressée ('' : le client des dossiers).
+  final String societeId;
+  final String dateEmission;
+  final String observations;
+  final String auteur;
+  final int version;
+  final List<String> dossierIds;
+
+  const FactureGroupee({
+    required this.id,
+    required this.reference,
+    this.societeId = '',
+    required this.dateEmission,
+    this.observations = '',
+    this.auteur = '',
+    this.version = 0,
+    required this.dossierIds,
+  });
+}

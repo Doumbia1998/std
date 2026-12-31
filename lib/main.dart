@@ -14,6 +14,7 @@ import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 
 import 'erp_backend.dart';
+import 'facture_groupee_pdf.dart';
 import 'file_saver.dart';
 import 'models.dart';
 
@@ -27,6 +28,7 @@ part 'pages/comptabilite_pages.dart';
 part 'pages/dossier_dialogs.dart';
 part 'pages/depenses_frais_page.dart';
 part 'pages/dossiers_page.dart';
+part 'pages/facture_groupee_page.dart';
 part 'pages/facture_transitaire_page.dart';
 part 'pages/facture_transporteur_page.dart';
 part 'pages/frais_caisse_pages.dart';
@@ -34,6 +36,7 @@ part 'pages/journal_saisie_page.dart';
 part 'pages/tableau_de_bord_page.dart';
 part 'pages/reglements_page.dart';
 part 'pages/reinitialisation_page.dart';
+part 'pages/suivi_logistique_page.dart';
 part 'pages/transporteurs_page.dart';
 part 'pages/voyage_modules_page.dart';
 part 'pages/voyages_page.dart';
@@ -140,6 +143,12 @@ final List<FactureAgent> _facturesAgent = [];
 final List<BonCaisse> _bonsCaisse = [];
 final List<CaisseMouvement> _caisseMouvements = [];
 final List<CaisseCloture> _caisseClotures = [];
+final List<SuiviDossier> _suiviDossiers = [];
+final List<SuiviConteneur> _suiviConteneurs = [];
+final List<SuiviAppel> _suiviAppels = [];
+final List<FactureGroupee> _facturesGroupees = [];
+final List<AgentVoyage> _agentsSuivi = [];
+SuiviParametres _suiviParametres = const SuiviParametres();
 CaisseParametres _caisseParametres = CaisseParametres();
 
 void _loadErpData(ErpData data) {
@@ -195,6 +204,22 @@ void _loadErpData(ErpData data) {
   _caisseClotures
     ..clear()
     ..addAll(data.caisseClotures);
+  _suiviDossiers
+    ..clear()
+    ..addAll(data.suiviDossiers);
+  _suiviParametres = data.suiviParametres;
+  _agentsSuivi
+    ..clear()
+    ..addAll(data.agentsSuivi);
+  _facturesGroupees
+    ..clear()
+    ..addAll(data.facturesGroupees);
+  _suiviConteneurs
+    ..clear()
+    ..addAll(data.suiviConteneurs);
+  _suiviAppels
+    ..clear()
+    ..addAll(data.suiviAppels);
   _caisseParametres = data.caisseParametres ?? CaisseParametres();
 }
 
@@ -701,6 +726,7 @@ class MainNavigationPage extends StatefulWidget {
       'Enquête',
       'Dépenses & Frais',
       'Caisse',
+      _moduleSuivi,
     },
   });
   @override
@@ -732,6 +758,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     ]),
     ErpModule('Factures', Icons.request_quote_rounded, [
       ErpMenuItem('Facture Client', Icons.request_quote_rounded),
+      ErpMenuItem('Facture groupée', Icons.library_books_rounded),
       ErpMenuItem('Facture Prestataire', Icons.receipt_long_rounded),
       ErpMenuItem('Facture Transitaire', Icons.directions_boat_rounded),
       ErpMenuItem('Facture Transporteur', Icons.local_shipping_rounded),
@@ -742,6 +769,9 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     ]),
     ErpModule('Dossier', Icons.folder_copy_rounded, [
       ErpMenuItem('Dossiers', Icons.folder_copy_rounded),
+    ]),
+    ErpModule(_moduleSuivi, Icons.directions_boat_rounded, [
+      ErpMenuItem('Suivi des dossiers', Icons.directions_boat_rounded),
     ]),
     ErpModule('Transport', Icons.local_shipping_rounded, [
       ErpMenuItem('Voyages', Icons.route_rounded),
@@ -965,6 +995,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
           prestataires: _prestataires,
           journals: _journalCodes,
         );
+      case 'Suivi des dossiers':
+        return const SuiviLogistiquePage();
       case 'Clients':
         return ClientsPage(clients: _clients, comptes: _planAccounts);
       case 'Prestataires':
@@ -1006,6 +1038,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
           kind: DossierInvoiceKind.client,
           userDisplayName: widget.userDisplayName,
         );
+      case 'Facture groupée':
+        return const FactureGroupeePage();
       case 'Facture Prestataire':
         return DossierInvoicesPage(
           dossiers: _dossiers,
@@ -1115,6 +1149,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         : const <AffectationVoyage>[];
     final dossierAlerts = agentOnly ? const <TransitDossier>[] : openDossiers;
     final voyageAlerts = [
+      if (widget.authorizedModules.contains(_moduleSuivi))
+        ..._suiviNotifications(),
       for (final module in fraisParModuleVoyage.keys)
         if (widget.authorizedModules.contains(module))
           ..._voyageNotifications(module),
@@ -1831,7 +1867,7 @@ class _ErpUserFormDialogState extends State<_ErpUserFormDialog> {
       case 'Agent Enquête':
         return {'Enquête'};
       default:
-        return {'Gestion', 'Dossier', 'Transport'};
+        return {'Gestion', 'Dossier', 'Transport', _moduleSuivi};
     }
   }
 

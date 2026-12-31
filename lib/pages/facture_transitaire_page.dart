@@ -626,12 +626,7 @@ class _FactureTransitairePageState extends State<FactureTransitairePage> {
                 label: 'Imprimer',
                 icon: Icons.print_outlined,
                 onPressed: hasSelection
-                    ? () => _printFactureTransitaire(
-                        selected,
-                        transitaire: _partnerName(selected.transitaireId),
-                        dossierNumber: _dossierNumber,
-                        partnerName: _partnerName,
-                      )
+                    ? () => _imprimerFacture(context, selected)
                     : null,
               ),
             ],
@@ -2014,136 +2009,202 @@ class _NewTruckDialogState extends State<_NewTruckDialog> {
   );
 }
 
+Future<void> _imprimerFacture(BuildContext context, FactureTransitaire f) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _ImprimerFactureDialog(facture: f),
+    );
+
+// Choix des clients à imprimer, de la société facturée et de la présentation.
+// Ne change que le papier : la facture enregistrée reste la même.
+class _ImprimerFactureDialog extends StatefulWidget {
+  final FactureTransitaire facture;
+  final Client? societe;
+  // Facture de Sylla Transit Dakar elle-même, pas celle d'un transitaire.
+  final bool emiseParNous;
+
+  const _ImprimerFactureDialog({
+    required this.facture,
+    this.societe,
+    this.emiseParNous = false,
+  });
+
+  @override
+  State<_ImprimerFactureDialog> createState() => _ImprimerFactureDialogState();
+}
+
+class _ImprimerFactureDialogState extends State<_ImprimerFactureDialog> {
+  late final Map<String, Client> _clientsFacture = {
+    for (final c
+        in widget.facture.lignes
+            .map((l) => _dossierById(l.dossierId)?.client)
+            .nonNulls)
+      c.id: c,
+  };
+  late final Set<String> _choisis = {..._clientsFacture.keys};
+  late Client? _societe = widget.societe;
+  bool _regroupee = false;
+
+  // Un seul client : la facture est à son nom, sauf autre choix.
+  Client? get _destinataire =>
+      _societe ??
+      (_choisis.length == 1 ? _clientsFacture[_choisis.single] : null);
+
+  bool get _tous => _choisis.length == _clientsFacture.length;
+
+  FactureTransitaire get _selection {
+    final f = widget.facture;
+    if (_tous) return f;
+    // Les règlements portent sur la facture entière : pas repris ici.
+    return FactureTransitaire(
+      id: f.id,
+      reference: f.reference,
+      transitaireId: f.transitaireId,
+      dateEmission: f.dateEmission,
+      observations: f.observations,
+      lignes: [
+        for (final l in f.lignes)
+          if (_choisis.contains(_dossierById(l.dossierId)?.client.id)) l,
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Imprimer la facture ${widget.facture.reference}'),
+    content: SizedBox(
+      width: 480,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Clients à mettre sur la facture'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (_clientsFacture.length > 1)
+                  ActionChip(
+                    label: Text(_tous ? 'Aucun' : 'Tous'),
+                    onPressed: () => setState(() {
+                      final vider = _tous;
+                      _choisis.clear();
+                      if (!vider) _choisis.addAll(_clientsFacture.keys);
+                    }),
+                  ),
+                for (final c in _clientsFacture.values)
+                  FilterChip(
+                    key: ValueKey('facture-client-${c.id}'),
+                    label: Text(c.nom),
+                    selected: _choisis.contains(c.id),
+                    onSelected: (oui) => setState(
+                      () => oui ? _choisis.add(c.id) : _choisis.remove(c.id),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            SearchableDropdownFormField<Client>(
+              key: const ValueKey('facture-destinataire'),
+              options: _clients,
+              value: _societe,
+              label: 'Société facturée (facultatif)',
+              emptyText: 'Aucun client',
+              required: false,
+              displayString: (c) => c.nom,
+              onChanged: (c) => setState(() => _societe = c),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (valeur, label) in const [
+                  (false, 'Détaillée : par conteneur'),
+                  (true, 'Regroupée : par client'),
+                ])
+                  ChoiceChip(
+                    key: ValueKey('facture-regroupee-$valeur'),
+                    label: Text(label),
+                    selected: _regroupee == valeur,
+                    onSelected: (_) => setState(() => _regroupee = valeur),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Total : ${_amountText(_selection.montant)}'
+              '${_destinataire == null ? '' : ' • Doit : ${_destinataire!.nom}'}',
+              key: const ValueKey('facture-resume'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(
+        key: const ValueKey('facture-imprimer'),
+        onPressed: _selection.lignes.isEmpty
+            ? null
+            : () {
+                Navigator.pop(context);
+                _printFactureTransitaire(
+                  _selection,
+                  destinataire: _destinataire?.nom ?? '',
+                  regroupee: _regroupee,
+                  emiseParNous: widget.emiseParNous,
+                );
+              },
+        child: const Text('Imprimer'),
+      ),
+    ],
+  );
+}
+
+bool _estSylla(Prestataire p) =>
+    _normalizeUniqueValue(p.entreprise).contains('sylla transit');
+
+// En-tête des factures de l'entreprise : sa fiche prestataire, ou son nom seul.
+Prestataire get _ficheSylla =>
+    _prestataires.where(_estSylla).firstOrNull ??
+    Prestataire(
+      id: '',
+      entreprise: 'Sylla Transit Dakar',
+      type: 'Transitaire',
+      pays: '',
+      villePort: '',
+      contact: '',
+      telephone: '',
+      email: '',
+      services: '',
+    );
+
 Future<void> _printFactureTransitaire(
   FactureTransitaire f, {
-  required String transitaire,
-  required String Function(String) dossierNumber,
-  required String Function(String) partnerName,
+  required String destinataire,
+  required bool regroupee,
+  bool emiseParNous = false,
 }) async {
-  final logo = await _loadPdfLogo();
-  final doc = pw.Document(
-    title: 'Facture ${f.reference}',
-    author: 'Sylla Transit & Transport',
-  );
-  doc.addPage(
-    pw.MultiPage(
-      pageFormat: PdfPageFormat.a4.landscape,
-      margin: const pw.EdgeInsets.all(24),
-      header: (context) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 10),
-        child: pw.Row(
-          crossAxisAlignment: pw.CrossAxisAlignment.end,
-          children: [
-            if (logo != null) ...[
-              pw.Image(logo, height: 40),
-              pw.SizedBox(width: 10),
-            ],
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'STT',
-                  style: pw.TextStyle(
-                    color: _pdfPrimary,
-                    fontSize: 18,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.Text(
-                  'SYLLA TRANSIT & TRANSPORT',
-                  style: const pw.TextStyle(fontSize: 8),
-                ),
-                pw.Text(
-                  'Transitaire : $transitaire',
-                  style: const pw.TextStyle(fontSize: 9),
-                ),
-              ],
-            ),
-            pw.Spacer(),
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
-              children: [
-                pw.Text(
-                  'FACTURE TRANSITAIRE',
-                  style: pw.TextStyle(
-                    fontSize: 16,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.Text(
-                  'N° ${f.reference} du ${f.dateEmission}',
-                  style: const pw.TextStyle(fontSize: 9),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      footer: (context) => pw.Container(
-        alignment: pw.Alignment.centerRight,
-        child: pw.Text(
-          'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
-          style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
-        ),
-      ),
-      build: (context) => [
-        _pdfTable(
-          [
-            'BL',
-            'Dossier',
-            'Conteneur',
-            'Type',
-            'Marchandise',
-            'Départ',
-            'Transporteur',
-            'Véhicule',
-            'Transit',
-            'Surestaries',
-            'Vol./poids',
-            'Autres',
-            'Péage',
-            'Montant',
-          ],
-          [
-            for (final l in f.lignes)
-              [
-                l.bl,
-                dossierNumber(l.dossierId),
-                l.numeroConteneur,
-                l.typeConteneur,
-                l.marchandise,
-                l.dateDepart,
-                partnerName(l.transporteurId),
-                l.plaque,
-                formatCurrency(l.fraisTransit),
-                formatCurrency(l.surestariesMagasinage),
-                formatCurrency(l.volumePoids),
-                formatCurrency(l.autresFrais),
-                formatCurrency(l.fraisPeage),
-                formatCurrency(l.montant),
-              ],
-          ],
-          numericColumns: {8, 9, 10, 11, 12, 13},
-          fontSize: 7.5,
-        ),
-        pw.SizedBox(height: 12),
-        _pdfTotals([
-          ('Total frais', '${formatCurrency(f.totalFrais)} FCFA'),
-          if (f.totalAvances > 0)
-            ('Avance camion', '${formatCurrency(f.totalAvances)} FCFA'),
-          ('Total facture', '${formatCurrency(f.montant)} FCFA'),
-          ('Total payé', '${formatCurrency(f.totalRegle)} FCFA'),
-          ('Reliquat', '${formatCurrency(f.reliquat)} FCFA'),
-        ]),
-        if (f.observations.isNotEmpty) ...[
-          pw.SizedBox(height: 10),
-          pw.Text(
-            'Observations : ${f.observations}',
-            style: const pw.TextStyle(fontSize: 9),
-          ),
-        ],
-      ],
-    ),
+  final emetteur = emiseParNous
+      ? _ficheSylla
+      : _prestataires.where((p) => p.id == f.transitaireId).firstOrNull;
+  // Le logo de l'application est celui de Sylla Transit Dakar : jamais sur la
+  // facture d'un autre transitaire.
+  final estSylla = emetteur != null && _estSylla(emetteur);
+  final doc = factureGroupeePdf(
+    f,
+    emetteur: emetteur,
+    client: (id) => _dossierById(id)?.client.nom ?? '',
+    logo: estSylla ? await _loadPdfLogo() : null,
+    destinataire: destinataire,
+    regroupee: regroupee,
   );
   await Printing.layoutPdf(
     name: 'Facture ${f.reference}',

@@ -176,7 +176,7 @@ InvoiceLine _invoiceLineFromJson(Map<String, dynamic> json) => InvoiceLine(
   telephoneChauffeur: _str(json['telephoneChauffeur']),
 );
 
-Map<String, dynamic> _invoiceLineToJson(InvoiceLine line) => {
+Map<String, dynamic> invoiceLineToJson(InvoiceLine line) => {
   'description': line.description,
   'quantite': line.quantite,
   'prixUnitaire': line.prixUnitaire,
@@ -221,7 +221,7 @@ Map<String, dynamic> _invoiceToJson(DossierInvoice invoice) => {
   'montant': invoice.montant,
   'statut': invoice.statut,
   'dateEmission': invoice.dateEmission,
-  'lignes': invoice.lignes.map(_invoiceLineToJson).toList(),
+  'lignes': invoice.lignes.map(invoiceLineToJson).toList(),
 };
 
 TransitDossier dossierFromJson(
@@ -811,4 +811,58 @@ CaisseParametres caisseParametresFromJson(Map<String, dynamic>? json) =>
     CaisseParametres(
       principale: _str(json?['principale']),
       depenses: _str(json?['depenses']),
+    );
+
+SuiviDossier suiviDossierFromJson(Map<String, dynamic> json) => SuiviDossier(
+  dossierId: json['dossierId'] as String,
+  compagnie: _str(json['compagnie']),
+  document:
+      DocumentBl.values.asNameMap()[json['typeDocument']] ?? DocumentBl.telex,
+  telexLe: _str(json['telexLe']),
+  telexPar: _str(json['telexPar']),
+  declareeLe: _str(json['declareeLe']),
+  badLe: _str(json['badLe']),
+  dateArrivee: _str(json['dateArrivee']),
+  joursFranchise: (json['joursFranchise'] as num?)?.toInt(),
+  responsableId: _str(json['responsableId']),
+  observations: _str(json['observations']),
+  version: (json['version'] as num?)?.toInt() ?? 0,
+);
+
+SuiviParametres suiviParametresFromJson(Map<String, dynamic>? json) =>
+    SuiviParametres(
+      facturationId: _str(json?['facturationId']),
+      clotureId: _str(json?['clotureId']),
+    );
+
+SuiviConteneur suiviConteneurFromJson(Map<String, dynamic> json) =>
+    SuiviConteneur(
+      dossierId: json['dossierId'] as String,
+      numero: _str(json['numero']),
+      dateChargement: _str(json['dateChargement']),
+      dateRetour: _str(json['dateRetour']),
+      plaque: _str(json['plaque']),
+      chauffeur: _str(json['chauffeur']),
+      telephone: _str(json['telephone']),
+      version: (json['version'] as num?)?.toInt() ?? 0,
+    );
+
+SuiviAppel suiviAppelFromJson(Map<String, dynamic> json) => SuiviAppel(
+  dossierId: json['dossierId'] as String,
+  numero: _str(json['numero']),
+  reponse: _str(json['reponse']),
+  auteur: _str(json['auteur']),
+  date: _str(json['date']),
+);
+
+FactureGroupee factureGroupeeFromJson(Map<String, dynamic> json) =>
+    FactureGroupee(
+      id: json['id'] as String,
+      reference: _str(json['reference']),
+      societeId: _str(json['societeId']),
+      dateEmission: _str(json['dateEmission']),
+      observations: _str(json['observations']),
+      auteur: _str(json['auteur']),
+      version: (json['version'] as num?)?.toInt() ?? 0,
+      dossierIds: (json['dossierIds'] as List? ?? const []).cast<String>(),
     );

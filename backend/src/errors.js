@@ -43,6 +43,7 @@ const uniqueMessages = {
   vehicules_pkey: 'Ce camion est déjà enregistré pour un autre transporteur.',
   factures_transitaire_reference_key: 'Ce numéro de facture transitaire existe déjà.',
   factures_transporteur_reference_key: 'Ce numéro de facture transporteur existe déjà.',
+  factures_groupees_reference_key: 'Ce numéro de facture groupée existe déjà.',
   factures_reference_key: 'Cette référence de facture existe déjà.',
 };
 
