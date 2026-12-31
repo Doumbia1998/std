@@ -62,7 +62,12 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   });
 
   app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'sylla-transit-dakar-api' });
+    res.json({
+      status: 'ok',
+      service: 'sylla-transit-dakar-api',
+      // Commit installé, fourni par deploy/installer.sh.
+      version: process.env.APP_VERSION || undefined,
+    });
   });
 
   app.get('/ready', async (_req, res, next) => {

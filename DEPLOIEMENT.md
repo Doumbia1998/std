@@ -44,16 +44,24 @@ avec le compte `admin`.
 
 ## 4. Mettre à jour
 
-Après une fusion dans `main` :
+Rien à faire : toutes les 5 minutes, le VPS regarde s'il y a une nouvelle version dans `main`.
 
-```bash
-cd /opt/sylla && git pull && bash deploy/installer.sh
-```
+1. Il attend que le contrôle « Installation » de GitHub ait réussi. S'il échoue, rien ne change.
+2. Il sauvegarde la base, construit la nouvelle version et la démarre.
+3. Si la nouvelle version ne démarre pas, il remet la précédente et n'essaie plus celle-ci.
 
-La base est sauvegardée avant chaque mise à jour, et les mots de passe ne changent pas.
+La base n'est jamais ramenée en arrière automatiquement, pour ne perdre aucune saisie.
+Comptez environ 15 minutes entre la fusion et la mise en ligne.
+
+- Version installée : `https://api.std-ml.com/health`
+- Journal : `tail -n 50 /var/log/sylla-mise-a-jour.log`
+- Mettre à jour tout de suite : `cd /opt/sylla && git pull && bash deploy/installer.sh`
+- Arrêter l'automatique : `rm /etc/cron.d/sylla-mise-a-jour` (une installation manuelle le remet)
+
+Si le dépôt devient privé, le VPS ne pourra plus lire les nouvelles versions sans un accès à configurer.
 
 ## Sauvegardes
 
-Les 14 dernières copies sont dans `/root/sauvegardes`, sur le VPS lui-même.
+Les 14 dernières copies de chaque nuit et les 14 dernières d'avant mise à jour sont dans `/root/sauvegardes`, sur le VPS lui-même.
 Téléchargez-en une régulièrement ailleurs, sinon une panne du VPS les emporterait aussi.
 Le fichier `/opt/sylla/deploy/.env` contient les mots de passe : ne le supprimez pas.

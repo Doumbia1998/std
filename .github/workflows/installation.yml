@@ -16,6 +16,8 @@ jobs:
       DOMAINE: dakar.localhost
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Installer
         # Le mot de passe affiché est celui de cette machine jetable.
         run: sudo --preserve-env=DOMAINE deploy/installer.sh
@@ -24,7 +26,7 @@ jobs:
           avant=$(sudo sha256sum deploy/.env)
           sudo --preserve-env=DOMAINE deploy/installer.sh
           test "$avant" = "$(sudo sha256sum deploy/.env)"
-          sudo sh -c 'ls /root/sauvegardes/*.dump'
+          sudo sh -c 'ls /root/sauvegardes/avant-maj-*.dump'
       - name: Vérifier l'application, l'API et la connexion
         run: |
           appel() { curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 --resolve "$1.$DOMAINE:443:127.0.0.1" "${@:2}"; }
@@ -37,3 +39,30 @@ jobs:
           appel api -H "Origin: https://erp.$DOMAINE" -H 'Content-Type: application/json' \
             -d "{\"identifiant\":\"admin\",\"motDePasse\":\"$mdp\"}" \
             "https://api.$DOMAINE/api/v1/auth/connexion" | grep -q '"jeton"'
+      - name: Mise à jour automatique, puis retour en arrière
+        run: |
+          sudo --preserve-env=DOMAINE bash <<'FIN'
+          set -euo pipefail
+          version() { curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 --resolve "api.$DOMAINE:443:127.0.0.1" "https://api.$DOMAINE/health"; }
+          publier() { git -C /tmp/source -c user.name=test -c user.email=test@example.test commit -qam "$1"; git -C /tmp/source rev-parse HEAD; }
+          grep -q mise-a-jour.sh /etc/cron.d/sylla-mise-a-jour
+          rm /etc/cron.d/sylla-mise-a-jour # le test lance lui-même la mise à jour
+          git clone -q . /tmp/source
+          git -C /tmp/source checkout -q -B main
+          git remote set-url origin /tmp/source
+
+          echo "// test" >> /tmp/source/backend/src/server.js
+          bonne=$(publier "Bonne version")
+          deploy/mise-a-jour.sh < /dev/null
+          version | grep "$bonne"
+          rm /etc/cron.d/sylla-mise-a-jour
+
+          echo "throw new Error('version cassée');" >> /tmp/source/backend/src/server.js
+          publier "Version cassée"
+          if deploy/mise-a-jour.sh < /dev/null; then echo "L'échec n'a pas été détecté" >&2; exit 1; fi
+          version | grep "$bonne"
+          rm /etc/cron.d/sylla-mise-a-jour
+
+          # La version cassée n'est pas réessayée.
+          test -z "$(deploy/mise-a-jour.sh < /dev/null)"
+          FIN
