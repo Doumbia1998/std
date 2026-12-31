@@ -721,7 +721,7 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
         icon: Icons.assignment_ind_rounded,
         onPressed: selected == null ? null : () => _attribuer(selected),
       ),
-      if (_isDirectionUser)
+      if (_estDirection)
         ErpActionButton(
           key: const ValueKey('suivi-relais'),
           label: 'Relais',

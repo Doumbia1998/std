@@ -99,6 +99,7 @@ List<_CamionDossier> _camionsDossiers() {
 
 // Frais déjà payés pour un camion d'un dossier.
 double _fraisPayes(_CamionDossier c) => _bonsCaisse
+    .where((b) => !b.estRefuse)
     .expand((b) => b.lignes)
     .where(
       (l) =>
@@ -185,6 +186,7 @@ List<ErpGridColumn<BonCaisse>> _bonColumns() => [
     value: (b) => _amountText(b.montant),
     sortValue: (b) => b.montant,
   ),
+  _colonneEtatBon,
   ErpGridColumn(label: 'Saisi par', width: 150, value: (b) => b.auteur),
 ];
 
@@ -1627,6 +1629,9 @@ Future<void> _printBonCaisse(BonCaisse bon) async {
             if (bon.referenceManuelle.isNotEmpty)
               ('Bon manuel', bon.referenceManuelle),
             ('Saisi par', bon.auteur),
+            if (bon.estVise) ('Visé par', '${bon.visePar} le ${bon.viseLe}'),
+            if (bon.estValide)
+              ('Validé par', '${bon.validePar} le ${bon.valideLe}'),
           ]),
           pw.SizedBox(height: 12),
           _pdfTable(
@@ -1679,16 +1684,17 @@ Future<void> _printBonCaisse(BonCaisse bon) async {
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
               for (final label in [
-                'Le caissier',
+                'Visa responsable',
+                'Validation',
+                'La caissière',
                 'Le bénéficiaire',
-                'Visa Direction',
               ])
                 pw.Column(
                   children: [
                     pw.Text(label, style: const pw.TextStyle(fontSize: 9)),
                     pw.SizedBox(height: 40),
                     pw.Container(
-                      width: 140,
+                      width: 115,
                       height: 0.6,
                       color: PdfColors.grey700,
                     ),

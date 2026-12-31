@@ -134,7 +134,7 @@ Widget? _caisseAlerte(String caisse, {VoidCallback? onReopen}) {
         'Aucun journal comptable n’est choisi pour la ${_caisseLabel(caisse).toLowerCase()}. La Direction doit le définir dans « Paramètres des caisses ».';
   } else if (cloture != null) {
     message =
-        '${_caisseLabel(caisse)} clôturée aujourd’hui par ${cloture.auteur} (solde ${_amountText(cloture.solde)}) : plus aucun mouvement possible ce jour.';
+        '${_caisseLabel(caisse)} clôturée aujourd’hui par ${cloture.auteur} (solde ${_amountText(cloture.solde)}) : plus aucun mouvement possible ce jour. L’argent ajouté avec « Alimenter la caisse » comptera pour demain.';
   } else {
     message = null;
   }
@@ -860,6 +860,15 @@ class _CaisseEncaissementPageState extends State<CaisseEncaissementPage> {
                             if (mounted) setState(() {});
                           },
                   ),
+                  ErpActionButton(
+                    key: const ValueKey('caisse-alimenter'),
+                    label: 'Alimenter la caisse',
+                    icon: Icons.add_card_rounded,
+                    onPressed: () async {
+                      await _alimenter(context, caissePrincipale);
+                      if (mounted) setState(() {});
+                    },
+                  ),
                   if (pending.isNotEmpty)
                     ErpActionButton(
                       key: const ValueKey('caisse-reception-principale'),
@@ -909,6 +918,10 @@ class _CaisseEncaissementPageState extends State<CaisseEncaissementPage> {
                   icon: Icons.pending_actions_rounded,
                 ),
               ],
+            ),
+            _AlimentationsCard(
+              caisse: caissePrincipale,
+              onChanged: () => setState(() {}),
             ),
             const SizedBox(height: 12),
             _ImpayesPanel(onEncaisser: _encaisser),
@@ -1274,6 +1287,7 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
   static const _histTypes = [
     'Tous',
     CaisseMouvement.approvisionnement,
+    CaisseMouvement.alimentation,
     CaisseMouvement.paiementBon,
     CaisseMouvement.reversement,
   ];
@@ -1325,6 +1339,9 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
             bon.beneficiaire,
             bon.motif,
           ].where((t) => t.isNotEmpty).join(' - ');
+        }
+        if (e.mouvement.type == CaisseMouvement.alimentation) {
+          return _libelleAlimentation(e.mouvement);
         }
         return e.mouvement.type == CaisseMouvement.approvisionnement
             ? 'Reçu de la caisse principale'
@@ -1491,8 +1508,12 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
     }
     final today = _todayFr;
     final solde = soldeCaisse(caisseDepenses, _caisseMouvements);
-    final aPayer = _bonsCaisse.where((b) => _paiementDuBon(b) == null).toList()
+    final impayes = _bonsCaisse
+        .where((b) => _paiementDuBon(b) == null && !b.estRefuse)
+        .toList();
+    final aPayer = impayes.where((b) => b.estValide).toList()
       ..sort((a, b) => a.numero.compareTo(b.numero));
+    final enAttente = impayes.where((b) => !b.estValide);
     final payesDuJour = _caisseMouvements
         .where((m) => m.type == CaisseMouvement.paiementBon && m.date == today)
         .toList();
@@ -1539,6 +1560,15 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
                         if (mounted) setState(() {});
                       },
                     ),
+                  ErpActionButton(
+                    key: const ValueKey('caisse-alimenter'),
+                    label: 'Alimenter la caisse',
+                    icon: Icons.add_card_rounded,
+                    onPressed: () async {
+                      await _alimenter(context, caisseDepenses);
+                      if (mounted) setState(() {});
+                    },
+                  ),
                   ErpActionButton(
                     key: const ValueKey('caisse-reversement'),
                     label: 'Reverser le reliquat',
@@ -1593,7 +1623,20 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
                   color: _caisseOrange,
                   icon: Icons.pending_actions_rounded,
                 ),
+                ErpMetricTile(
+                  label:
+                      'En attente de visa ou validation (${enAttente.length})',
+                  value: _amountText(
+                    enAttente.fold<double>(0, (s, b) => s + b.montant),
+                  ),
+                  color: _gridMuted,
+                  icon: Icons.approval_rounded,
+                ),
               ],
+            ),
+            _AlimentationsCard(
+              caisse: caisseDepenses,
+              onChanged: () => setState(() {}),
             ),
             const SizedBox(height: 12),
             _caisseCard(
@@ -1670,7 +1713,7 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
                         _search.text = b.reference;
                       }),
                       emptyIcon: Icons.verified_rounded,
-                      emptyText: 'Tous les bons de caisse sont payés.',
+                      emptyText: 'Aucun bon validé à payer.',
                     ),
                   ),
                 ],
@@ -1686,7 +1729,6 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
 
   Widget _bonDetails(BonCaisse bon, double solde) {
     final paiement = _paiementDuBon(bon);
-    final camions = bon.categorie == BonCaisse.fraisCamion;
     return Container(
       key: const ValueKey('bon-details'),
       padding: const EdgeInsets.all(14),
@@ -1718,7 +1760,7 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
                     : const Color(0xFFDCFCE7),
                 label: Text(
                   paiement == null
-                      ? 'À payer'
+                      ? _etatBon(bon).label
                       : 'Payé le ${paiement.date} par ${paiement.auteur}',
                 ),
               ),
@@ -1734,58 +1776,21 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
               if (bon.referenceManuelle.isNotEmpty)
                 'Bon manuel : ${bon.referenceManuelle}',
               'Saisi par ${bon.auteur}',
+              ..._suiteVisa(bon),
             ].join('  •  '),
           ),
           const SizedBox(height: 10),
-          for (final l in bon.lignes)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      camions
-                          ? [
-                              l.plaque,
-                              l.proprietaire == 'STT'
-                                  ? 'STT'
-                                  : _partnerLabel(l.transporteurId),
-                              _dossierById(l.dossierId)?.numDossier ?? '',
-                              l.chauffeur,
-                              l.libelle.isEmpty
-                                  ? _typeFraisLabel(l.typeFraisId)
-                                  : l.libelle,
-                            ].where((s) => s.isNotEmpty).join(' • ')
-                          : '${l.libelle} • ${l.compte}',
-                    ),
-                  ),
-                  Text(
-                    _amountText(l.montant),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ],
+          _lignesBon(bon),
+          if (paiement == null && !bon.estValide)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Ce bon ne peut pas être payé : il doit d’abord être visé, puis validé.',
+                key: ValueKey('bon-non-valide'),
+                style: TextStyle(color: _caisseRed),
               ),
-            ),
-          const Divider(),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'TOTAL',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-              Text(
-                _amountText(bon.montant),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: _purple,
-                ),
-              ),
-            ],
-          ),
-          if (paiement == null && bon.montant > solde)
+            )
+          else if (paiement == null && bon.montant > solde)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
@@ -1797,7 +1802,7 @@ class _CaisseDepensesPageState extends State<CaisseDepensesPage> {
           Wrap(
             spacing: 8,
             children: [
-              if (paiement == null)
+              if (paiement == null && bon.estValide)
                 ErpActionButton(
                   key: const ValueKey('bon-pay'),
                   label: 'Payer et valider',
@@ -1947,6 +1952,15 @@ class _ReleveCaissePageState extends State<ReleveCaissePage> {
             if ((bon?.motif ?? '').isNotEmpty) bon!.motif,
           ].join(' - '),
           depense: e.depense,
+          solde: solde,
+          order: order,
+        );
+      case CaisseMouvement.alimentation:
+        return _ReleveLine(
+          date: date,
+          recu: m.recu,
+          libelle: _libelleAlimentation(m),
+          recette: e.recette,
           solde: solde,
           order: order,
         );
@@ -2479,6 +2493,7 @@ class _ReleveCaissePageState extends State<ReleveCaissePage> {
 Future<void> _printRecuCaisse(CaisseMouvement recu) async {
   final logo = await _loadPdfLogo();
   final d = _dossierById(recu.dossierId);
+  final alimentation = recu.type == CaisseMouvement.alimentation;
   final doc = pw.Document(
     title: 'Reçu de caisse ${recu.recu}',
     author: 'Sylla Transit & Transport',
@@ -2542,14 +2557,19 @@ Future<void> _printRecuCaisse(CaisseMouvement recu) async {
           ),
           pw.SizedBox(height: 14),
           _pdfInfoGrid([
-            ('Client', d?.client.nom ?? ''),
-            ('Compte tiers', d?.client.compteComptable ?? ''),
-            ('Facture', d?.factureClient.reference ?? ''),
-            ('Dossier', d?.numDossier ?? ''),
-            ('N° BL', d?.numBL ?? ''),
-            ('Marchandise', d == null ? '' : _marchandiseDossier(d)),
-            ('Règlement', recu.statutReglement),
-            ('Mode', recu.modePaiement),
+            if (alimentation) ...[
+              ('Caisse', _caisseLabel(recu.caisse)),
+              ('Provenance', recu.provenance),
+            ] else ...[
+              ('Client', d?.client.nom ?? ''),
+              ('Compte tiers', d?.client.compteComptable ?? ''),
+              ('Facture', d?.factureClient.reference ?? ''),
+              ('Dossier', d?.numDossier ?? ''),
+              ('N° BL', d?.numBL ?? ''),
+              ('Marchandise', d == null ? '' : _marchandiseDossier(d)),
+              ('Règlement', recu.statutReglement),
+              ('Mode', recu.modePaiement),
+            ],
           ]),
           pw.SizedBox(height: 12),
           _pdfTotals([
@@ -2573,7 +2593,7 @@ Future<void> _printRecuCaisse(CaisseMouvement recu) async {
             children: [
               for (final label in [
                 'La caissière (${recu.auteur})',
-                'Le client',
+                alimentation ? 'Remis par' : 'Le client',
               ])
                 pw.Column(
                   children: [
@@ -2709,5 +2729,59 @@ Future<void> _printEtatImpayes(List<TransitDossier> rows, String filter) async {
     name: 'Etat des impayes',
     format: PdfPageFormat.a4.landscape,
     onLayout: (_) => doc.save(),
+  );
+}
+
+// Lignes et total d'un bon (caisse des dépenses et page de visa).
+Widget _lignesBon(BonCaisse bon) {
+  final camions = bon.categorie == BonCaisse.fraisCamion;
+  return Column(
+    children: [
+      for (final l in bon.lignes)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  camions
+                      ? [
+                          l.plaque,
+                          l.proprietaire == 'STT'
+                              ? 'STT'
+                              : _partnerLabel(l.transporteurId),
+                          _dossierById(l.dossierId)?.numDossier ?? '',
+                          l.chauffeur,
+                          l.libelle.isEmpty
+                              ? _typeFraisLabel(l.typeFraisId)
+                              : l.libelle,
+                        ].where((s) => s.isNotEmpty).join(' • ')
+                      : '${l.libelle} • ${l.compte}',
+                ),
+              ),
+              Text(
+                _amountText(l.montant),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      const Divider(),
+      Row(
+        children: [
+          const Expanded(
+            child: Text('TOTAL', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+          Text(
+            _amountText(bon.montant),
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+              color: _purple,
+            ),
+          ),
+        ],
+      ),
+    ],
   );
 }

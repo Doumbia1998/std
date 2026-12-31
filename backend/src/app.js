@@ -27,7 +27,7 @@ const {
   loadAffectations,
 } = require('./routes/voyageAffectations');
 const { facturesAgentRouter, loadFacturesAgent } = require('./routes/facturesAgent');
-const { bonsCaisseRouter, loadBonsCaisse } = require('./routes/bonsCaisse');
+const { bonsCaisseRouter, loadBonsCaisse, loadVisaBons } = require('./routes/bonsCaisse');
 const { caisseRouter, loadCaisse } = require('./routes/caisse');
 const { suiviLogistiqueRouter, loadSuivi } = require('./routes/suiviLogistique');
 const { administrationRouter } = require('./routes/administration');
@@ -118,7 +118,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   api.get('/donnees', async (req, res, next) => {
     try {
       const [clients, prestataires, comptes, journaux, voyages, dossiers, users, modes, frais,
-        vehicules, facturesTransitaire, facturesTransporteur, affectations, agents, facturesAgent, bonsCaisse, caisse, suivi, facturesGroupees] =
+        vehicules, facturesTransitaire, facturesTransporteur, affectations, agents, facturesAgent, bonsCaisse, caisse, suivi, facturesGroupees, visaBons] =
         await Promise.all([
           pool.query('SELECT * FROM clients ORDER BY cree_le, id'),
           pool.query('SELECT * FROM prestataires ORDER BY cree_le, id'),
@@ -146,6 +146,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
           loadCaisse(pool),
           loadSuivi(pool),
           loadFacturesGroupees(pool),
+          loadVisaBons(pool),
         ]);
       const vehiculesBy = new Map();
       for (const v of vehicules.rows) {
@@ -169,6 +170,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
         affectationsVoyage: affectations,
         facturesAgent,
         bonsCaisse,
+        visaBons,
         caisse,
         suivi,
         facturesGroupees,

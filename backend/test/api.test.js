@@ -1081,6 +1081,37 @@ test('the cash desks collect invoices, pay vouchers, transfer and close the day'
   assert.equal((await payBon()).status, 409); // pas encore réceptionné
   assert.equal((await call('POST', '/caisse/virements/vir-1/reception')).status, 200);
   assert.equal((await call('POST', '/caisse/virements/vir-1/reception')).status, 409);
+
+  // Pas de paiement sans le visa du responsable puis la validation.
+  await call('PUT', '/utilisateurs/resp', {
+    nom: 'Responsable', identifiant: 'resp', motDePasse: 'motdepasse-1', role: 'Gestionnaire', modules: ['Dépenses & Frais'],
+  });
+  const resp = (await call('POST', '/auth/connexion', { identifiant: 'resp', motDePasse: 'motdepasse-1' })).body.jeton;
+  const bonActuel = async () => (await call('GET', '/donnees')).body.bonsCaisse.find((b) => b.id === 'bc-1');
+  const visa = async (action, token, extra = {}) =>
+    call('POST', '/bons-caisse/bc-1/visa', { action, version: (await bonActuel()).version, ...extra }, token);
+  assert.equal((await payBon()).status, 409);
+  assert.equal((await visa('viser', resp)).status, 403);
+  assert.equal((await call('PUT', '/visa-bons/parametres', { visaFraisId: 'resp' }, resp)).status, 403);
+  assert.equal((await call('PUT', '/visa-bons/parametres', { visaFraisId: 'inconnu' })).status, 400);
+  assert.equal((await call('PUT', '/visa-bons/parametres', { visaFraisId: 'resp' })).status, 200);
+  assert.equal((await visa('valider')).status, 409); // pas encore visé
+  const vise = await visa('viser', resp);
+  assert.equal(vise.body.visePar, 'Responsable');
+  assert.equal((await visa('valider', resp)).status, 403);
+  assert.equal((await payBon()).status, 409);
+  assert.equal((await visa('refuser', resp)).status, 400); // motif obligatoire
+  assert.equal((await visa('refuser', resp, { motif: 'Montant trop élevé' })).body.viseLe, '');
+  assert.equal((await visa('viser', resp)).body.refuseMotif, '');
+  assert.equal((await visa('valider', undefined, { version: 0 })).status, 409);
+  assert.equal((await visa('valider')).status, 200);
+  assert.equal((await visa('refuser', resp, { motif: 'x' })).status, 403);
+  // Un bon modifié repart au visa.
+  const modele = await bonActuel();
+  assert.equal((await call('PUT', '/bons-caisse/bc-1', modele)).status, 200);
+  assert.equal((await bonActuel()).valideLe, '');
+  await visa('viser');
+  await visa('valider');
   const payment = await payBon();
   assert.equal(payment.status, 200);
   assert.equal(payment.body.codeJournal, 'CD');
@@ -1120,6 +1151,24 @@ test('the cash desks collect invoices, pay vouchers, transfer and close the day'
   assert.equal(closing.body.depenses, 50000);
   assert.equal(closing.body.solde, 488000);
   assert.equal((await call('POST', '/caisse/clotures', { caisse: 'Principale' })).status, 409);
+
+  // Après l'arrêt, la caisse est alimentée pour le lendemain, avec un reçu.
+  const alimenter = (body) => call('POST', '/caisse/alimentations', { caisse: 'Principale', montant: 1000, ...body });
+  assert.equal((await alimenter({ id: 'al-0', provenance: 'Inconnue' })).status, 400);
+  assert.equal((await alimenter({ id: 'al-0', provenance: 'Autre' })).status, 400);
+  const fond = await alimenter({ id: 'al-1', provenance: 'Banque' });
+  assert.equal(fond.status, 200);
+  assert.notEqual(fond.body.mouvement.date, todayFr);
+  assert.ok(fond.body.mouvement.recuNumero > 0);
+  assert.equal((await alimenter({ id: 'al-2', caisse: 'Dépenses', provenance: 'Direction' })).body.mouvement.date, todayFr);
+  // La comptabilité n'est pas touchée par les alimentations.
+  const [jour, mois, an] = fond.body.mouvement.date.split('/');
+  const maj = await call('POST', '/comptabilite/mise-a-jour', { du: todayFr, au: `${jour}/${mois}/${an}`, categories: ['reglements'] });
+  assert.equal(maj.status, 200);
+  const ecritures = await call('GET', `/comptabilite/ecritures?journal=CP&mois=${an}-${mois}`);
+  assert.equal(ecritures.body.filter((l) => l.debit === 1000 || l.credit === 1000).length, 0);
+  assert.equal((await call('DELETE', '/caisse/mouvements/al-1')).status, 200);
+  assert.equal((await call('DELETE', '/caisse/mouvements/al-2')).status, 200);
   assert.equal((await call('DELETE', '/caisse/mouvements/rc-1')).status, 409);
 
   // Seul l'administrateur peut déclôturer une caisse clôturée par erreur.

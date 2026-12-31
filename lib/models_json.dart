@@ -733,7 +733,21 @@ BonCaisse bonCaisseFromJson(Map<String, dynamic> json) => BonCaisse(
   auteur: _str(json['auteur']),
   dateSaisie: _str(json['dateSaisie']),
   version: (json['version'] as num?)?.toInt() ?? 0,
+  viseLe: _str(json['viseLe']),
+  visePar: _str(json['visePar']),
+  valideLe: _str(json['valideLe']),
+  validePar: _str(json['validePar']),
+  refuseLe: _str(json['refuseLe']),
+  refusePar: _str(json['refusePar']),
+  refuseMotif: _str(json['refuseMotif']),
 );
+
+VisaParametres visaParametresFromJson(Map<String, dynamic>? json) =>
+    VisaParametres(
+      visaFraisId: _str(json?['visaFraisId']),
+      visaAdminId: _str(json?['visaAdminId']),
+      validationId: _str(json?['validationId']),
+    );
 
 Map<String, dynamic> bonCaisseToJson(BonCaisse b) => {
   'categorie': b.categorie,
@@ -789,6 +803,8 @@ CaisseMouvement caisseMouvementFromJson(Map<String, dynamic> json) =>
       statutReglement: _str(json['statutReglement']),
       modePaiement: _str(json['modePaiement']),
       bonId: _str(json['bonId']),
+      caisse: _str(json['caisse']),
+      provenance: _str(json['provenance']),
       receptionneLe: _str(json['receptionneLe']),
       receptionnePar: _str(json['receptionnePar']),
       imputeLe: _str(json['imputeLe']),

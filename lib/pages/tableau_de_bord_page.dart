@@ -146,7 +146,7 @@ class _HomePageState extends State<HomePage> {
       final date = _parseFrDate(f.dateEmission);
       if (date != null) yield (date, f.montant);
     }
-    for (final b in _bonsCaisse) {
+    for (final b in _bonsCaisse.where((b) => !b.estRefuse)) {
       final date = _parseFrDate(b.date);
       if (date != null) yield (date, b.montant);
     }
@@ -799,7 +799,7 @@ class _HomePageState extends State<HomePage> {
           color: _tbViolet,
           numero: b.reference,
           tiers: b.beneficiaire,
-          statut: paye ? 'Payé' : 'À payer',
+          statut: paye ? 'Payé' : _etatBon(b).label,
           statutColor: paye ? _tbTeal : _tbAmber,
           montant: b.montant,
         ),

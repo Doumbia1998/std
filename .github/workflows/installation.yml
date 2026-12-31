@@ -66,3 +66,9 @@ jobs:
           # La version cassée n'est pas réessayée.
           test -z "$(deploy/mise-a-jour.sh < /dev/null)"
           FIN
+      - name: En cas d'échec, montrer ce qui occupe les ports 80 et 443
+        if: failure()
+        run: |
+          sudo ss -tanp '( sport = :80 or sport = :443 )'
+          sudo docker ps -a
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_unprivileged_port_start
