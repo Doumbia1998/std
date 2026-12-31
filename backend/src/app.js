@@ -12,6 +12,7 @@ const {
   typeFraisJson,
 } = require('./routes/referentiels');
 const { comptabiliteRouter } = require('./routes/comptabilite');
+const { facturesGroupeesRouter, loadFacturesGroupees } = require('./routes/facturesGroupees');
 const {
   facturesTransitaireRouter,
   loadFacturesTransitaire,
@@ -28,6 +29,7 @@ const {
 const { facturesAgentRouter, loadFacturesAgent } = require('./routes/facturesAgent');
 const { bonsCaisseRouter, loadBonsCaisse } = require('./routes/bonsCaisse');
 const { caisseRouter, loadCaisse } = require('./routes/caisse');
+const { suiviLogistiqueRouter, loadSuivi } = require('./routes/suiviLogistique');
 const { administrationRouter } = require('./routes/administration');
 
 function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
@@ -111,7 +113,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   api.get('/donnees', async (req, res, next) => {
     try {
       const [clients, prestataires, comptes, journaux, voyages, dossiers, users, modes, frais,
-        vehicules, facturesTransitaire, facturesTransporteur, affectations, agents, facturesAgent, bonsCaisse, caisse] =
+        vehicules, facturesTransitaire, facturesTransporteur, affectations, agents, facturesAgent, bonsCaisse, caisse, suivi, facturesGroupees] =
         await Promise.all([
           pool.query('SELECT * FROM clients ORDER BY cree_le, id'),
           pool.query('SELECT * FROM prestataires ORDER BY cree_le, id'),
@@ -137,6 +139,8 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
           loadFacturesAgent(pool),
           loadBonsCaisse(pool),
           loadCaisse(pool),
+          loadSuivi(pool),
+          loadFacturesGroupees(pool),
         ]);
       const vehiculesBy = new Map();
       for (const v of vehicules.rows) {
@@ -161,6 +165,8 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
         facturesAgent,
         bonsCaisse,
         caisse,
+        suivi,
+        facturesGroupees,
         agentsVoyage: agents.rows.map((a) => ({ id: a.id, nom: a.nom, modules: a.modules })),
         dossiers,
       });
@@ -178,6 +184,8 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   api.use(facturesAgentRouter(pool));
   api.use(bonsCaisseRouter(pool));
   api.use(caisseRouter(pool));
+  api.use(suiviLogistiqueRouter(pool));
+  api.use(facturesGroupeesRouter(pool));
   api.use(administrationRouter(pool));
   app.use('/api/v1', api);
 

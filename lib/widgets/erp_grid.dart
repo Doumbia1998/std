@@ -51,6 +51,8 @@ class ErpGrid<T> extends StatefulWidget {
   final IconData emptyIcon;
   final String Function(T row) rowId;
   final double rowHeight;
+  // Fond d'une ligne à mettre en avant (null : fond habituel).
+  final Color? Function(T row)? rowColor;
   // Ajoute à chaque colonne une liste déroulante de filtre (valeurs à cocher).
   final bool filterable;
 
@@ -65,6 +67,7 @@ class ErpGrid<T> extends StatefulWidget {
     this.emptyText = 'Aucune donnée à afficher',
     this.emptyIcon = Icons.inbox_outlined,
     this.rowHeight = 42,
+    this.rowColor,
     this.filterable = false,
   });
 
@@ -334,9 +337,8 @@ class _ErpGridState<T> extends State<ErpGrid<T>> {
         widget.rowId(widget.selected as T) == widget.rowId(row);
     final background = selected
         ? const Color(0xFFE8EAFF)
-        : index.isEven
-        ? Colors.white
-        : const Color(0xFFF7F9FD);
+        : widget.rowColor?.call(row) ??
+              (index.isEven ? Colors.white : const Color(0xFFF7F9FD));
     return Material(
       key: ValueKey('grid-row-${widget.rowId(row)}'),
       color: background,

@@ -40,6 +40,10 @@ class ErpData {
   final List<CaisseMouvement> caisseMouvements;
   final List<CaisseCloture> caisseClotures;
   final CaisseParametres? caisseParametres;
+  final List<SuiviDossier> suiviDossiers;
+  final List<SuiviConteneur> suiviConteneurs;
+  final List<SuiviAppel> suiviAppels;
+  final List<FactureGroupee> facturesGroupees;
 
   const ErpData({
     required this.user,
@@ -61,6 +65,10 @@ class ErpData {
     this.caisseMouvements = const [],
     this.caisseClotures = const [],
     this.caisseParametres,
+    this.suiviDossiers = const [],
+    this.suiviConteneurs = const [],
+    this.suiviAppels = const [],
+    this.facturesGroupees = const [],
   });
 }
 
@@ -209,6 +217,25 @@ abstract class ErpBackend {
   Future<void> saveFactureAgent(FactureAgent facture);
   Future<void> deleteFactureAgent(FactureAgent facture);
 
+  // Suivi logistique : renvoie ce que le serveur a enregistré.
+  Future<SuiviDossier> saveSuiviDossier(
+    SuiviDossier suivi, {
+    required bool telexConfirme,
+  });
+  Future<SuiviConteneur> saveSuiviConteneur(SuiviConteneur suivi);
+  Future<SuiviAppel> noterAppel(
+    String dossierId,
+    String numero,
+    String reponse,
+  );
+
+  // Valide la facture client de chaque dossier, tous ou aucun. Les dossiers
+  // donnés sont mis à jour une fois l'enregistrement accepté.
+  Future<FactureGroupee> saveFactureGroupee(
+    FactureGroupee facture,
+    Map<TransitDossier, List<InvoiceLine>> lignes,
+  );
+
   // Bons de caisse (frais des camions, dépenses administratives).
   Future<void> saveBonCaisse(BonCaisse bon);
   Future<void> deleteBonCaisse(BonCaisse bon);
@@ -351,6 +378,9 @@ class HttpErpBackend implements ErpBackend {
     List<Map<String, dynamic>> rows(String key) =>
         (json[key] as List).cast<Map<String, dynamic>>();
 
+    Iterable<Map<String, dynamic>> suivi(String key) =>
+        (((json['suivi'] as Map?)?[key] as List?) ?? const [])
+            .cast<Map<String, dynamic>>();
     final clients = rows('clients').map(clientFromJson).toList();
     final prestataires = rows('prestataires').map(prestataireFromJson).toList();
     final clientsById = {for (final c in clients) c.id: c};
@@ -409,6 +439,13 @@ class HttpErpBackend implements ErpBackend {
       caisseParametres: caisseParametresFromJson(
         (json['caisse'] as Map?)?['parametres'] as Map<String, dynamic>?,
       ),
+      suiviDossiers: suivi('dossiers').map(suiviDossierFromJson).toList(),
+      suiviConteneurs: suivi('conteneurs').map(suiviConteneurFromJson).toList(),
+      facturesGroupees: [
+        for (final f in json['facturesGroupees'] as List? ?? const [])
+          factureGroupeeFromJson(f as Map<String, dynamic>),
+      ],
+      suiviAppels: suivi('appels').map(suiviAppelFromJson).toList(),
       dossiers: _rememberDossiers([
         for (final dossier in rows('dossiers'))
           dossierFromJson(
@@ -570,6 +607,93 @@ class HttpErpBackend implements ErpBackend {
       '/voyage-affectations/${_segment(affectation.id)}/t1',
     );
     return (result as Map<String, dynamic>)['image'] as String?;
+  }
+
+  @override
+  Future<SuiviDossier> saveSuiviDossier(
+    SuiviDossier suivi, {
+    required bool telexConfirme,
+  }) async => suiviDossierFromJson(
+    await _send('PUT', '/suivi/${_segment(suivi.dossierId)}', {
+          'compagnie': suivi.compagnie,
+          'typeDocument': suivi.document.name,
+          'telexConfirme': telexConfirme,
+          'declareeLe': suivi.declareeLe,
+          'badLe': suivi.badLe,
+          'dateArrivee': suivi.dateArrivee,
+          'joursFranchise': suivi.joursFranchise,
+          'observations': suivi.observations,
+          'version': suivi.version,
+        })
+        as Map<String, dynamic>,
+  );
+
+  @override
+  Future<SuiviConteneur> saveSuiviConteneur(
+    SuiviConteneur suivi,
+  ) async => suiviConteneurFromJson(
+    await _send(
+          'PUT',
+          '/suivi/${_segment(suivi.dossierId)}/conteneurs/${_segment(suivi.numero)}',
+          {
+            'dateChargement': suivi.dateChargement,
+            'dateRetour': suivi.dateRetour,
+            'plaque': suivi.plaque,
+            'chauffeur': suivi.chauffeur,
+            'telephone': suivi.telephone,
+            'version': suivi.version,
+          },
+        )
+        as Map<String, dynamic>,
+  );
+
+  @override
+  Future<SuiviAppel> noterAppel(
+    String dossierId,
+    String numero,
+    String reponse,
+  ) async => suiviAppelFromJson(
+    await _send(
+          'POST',
+          '/suivi/${_segment(dossierId)}/conteneurs/${_segment(numero)}/appels',
+          {'reponse': reponse},
+        )
+        as Map<String, dynamic>,
+  );
+
+  @override
+  Future<FactureGroupee> saveFactureGroupee(
+    FactureGroupee facture,
+    Map<TransitDossier, List<InvoiceLine>> lignes,
+  ) async {
+    final result = await _send(
+      'PUT',
+      '/factures-groupees/${_segment(facture.id)}',
+      {
+        'reference': facture.reference,
+        'societeId': facture.societeId,
+        'dateEmission': facture.dateEmission,
+        'observations': facture.observations,
+        'version': facture.version,
+        'dossiers': [
+          for (final MapEntry(key: dossier, value: l) in lignes.entries)
+            {
+              'dossierId': dossier.id,
+              'version': dossier.version,
+              'lignes': l.map(invoiceLineToJson).toList(),
+            },
+        ],
+      },
+    );
+    final saved = _appliquerFactureGroupee(facture, lignes);
+    final versions = {
+      for (final d in result['dossiers'] as List)
+        d['id'] as String: (d['version'] as num).toInt(),
+    };
+    for (final d in lignes.keys) {
+      d.version = versions[d.id] ?? d.version;
+    }
+    return saved;
   }
 
   @override
@@ -919,6 +1043,33 @@ class HttpErpBackend implements ErpBackend {
       _send('DELETE', '/dossiers/${_segment(dossier.id)}');
 }
 
+// Même résultat que le serveur sur les factures clients des dossiers.
+FactureGroupee _appliquerFactureGroupee(
+  FactureGroupee f,
+  Map<TransitDossier, List<InvoiceLine>> lignes,
+) {
+  for (final (i, MapEntry(key: d, value: l)) in lignes.entries.indexed) {
+    d.factureClient
+      ..reference = '${f.reference}-${'${i + 1}'.padLeft(2, '0')}'
+      ..description = 'Facture groupée ${f.reference}'
+      ..observations = f.observations
+      ..lignes = l
+      ..montant = l.fold(0, (s, ligne) => s + ligne.total)
+      ..statut = 'Clôturée'
+      ..dateEmission = f.dateEmission;
+  }
+  return FactureGroupee(
+    id: f.id,
+    reference: f.reference,
+    societeId: f.societeId,
+    dateEmission: f.dateEmission,
+    observations: f.observations,
+    auteur: f.auteur,
+    version: f.version + 1,
+    dossierIds: [for (final d in lignes.keys) d.id],
+  );
+}
+
 // Version sans serveur, utilisée par les tests automatiques.
 class MemoryErpBackend implements ErpBackend {
   final List<ErpUser> users;
@@ -938,6 +1089,10 @@ class MemoryErpBackend implements ErpBackend {
   final List<BonCaisse> bonsCaisse = [];
   final List<CaisseMouvement> caisseMouvements = [];
   final List<CaisseCloture> caisseClotures = [];
+  final List<SuiviDossier> suiviDossiers = [];
+  final List<SuiviConteneur> suiviConteneurs = [];
+  final List<SuiviAppel> suiviAppels = [];
+  final List<FactureGroupee> facturesGroupees = [];
   final CaisseParametres caisseParametres = CaisseParametres();
   final Map<String, String> photosT1 = {};
   final Map<String, String> _passwords = {};
@@ -964,6 +1119,7 @@ class MemoryErpBackend implements ErpBackend {
             'Enquête',
             'Dépenses & Frais',
             'Caisse',
+            'Suivi logistique',
           },
         ),
       ] {
@@ -1017,11 +1173,95 @@ class MemoryErpBackend implements ErpBackend {
       bonsCaisse: [...bonsCaisse],
       caisseMouvements: [...caisseMouvements],
       caisseClotures: [...caisseClotures],
+      suiviDossiers: [...suiviDossiers],
+      suiviConteneurs: [...suiviConteneurs],
+      suiviAppels: [...suiviAppels],
+      facturesGroupees: [...facturesGroupees],
       caisseParametres: CaisseParametres(
         principale: caisseParametres.principale,
         depenses: caisseParametres.depenses,
       ),
     );
+  }
+
+  @override
+  Future<FactureGroupee> saveFactureGroupee(
+    FactureGroupee facture,
+    Map<TransitDossier, List<InvoiceLine>> lignes,
+  ) async {
+    final saved = _appliquerFactureGroupee(facture, lignes);
+    for (final d in lignes.keys) {
+      d.version += 1;
+    }
+    _upsert(facturesGroupees, saved, (f) => f.id == saved.id);
+    return saved;
+  }
+
+  @override
+  Future<SuiviDossier> saveSuiviDossier(
+    SuiviDossier suivi, {
+    required bool telexConfirme,
+  }) async {
+    final saved = SuiviDossier(
+      dossierId: suivi.dossierId,
+      compagnie: suivi.compagnie,
+      document: suivi.document,
+      declareeLe: suivi.declareeLe,
+      badLe: suivi.badLe,
+      telexLe: !telexConfirme
+          ? ''
+          : suivi.telexConfirme
+          ? suivi.telexLe
+          : DateFormat('dd/MM/yyyy').format(DateTime.now()),
+      telexPar: !telexConfirme
+          ? ''
+          : suivi.telexConfirme
+          ? suivi.telexPar
+          : _user?.name ?? '',
+      dateArrivee: suivi.dateArrivee,
+      joursFranchise: suivi.joursFranchise,
+      observations: suivi.observations,
+      version: suivi.version + 1,
+    );
+    _upsert(suiviDossiers, saved, (s) => s.dossierId == saved.dossierId);
+    return saved;
+  }
+
+  @override
+  Future<SuiviConteneur> saveSuiviConteneur(SuiviConteneur suivi) async {
+    final saved = SuiviConteneur(
+      dossierId: suivi.dossierId,
+      numero: suivi.numero,
+      dateChargement: suivi.dateChargement,
+      dateRetour: suivi.dateRetour,
+      plaque: suivi.plaque.toUpperCase(),
+      chauffeur: suivi.chauffeur,
+      telephone: suivi.telephone,
+      version: suivi.version + 1,
+    );
+    _upsert(
+      suiviConteneurs,
+      saved,
+      (s) => s.dossierId == saved.dossierId && s.numero == saved.numero,
+    );
+    return saved;
+  }
+
+  @override
+  Future<SuiviAppel> noterAppel(
+    String dossierId,
+    String numero,
+    String reponse,
+  ) async {
+    final appel = SuiviAppel(
+      dossierId: dossierId,
+      numero: numero,
+      reponse: reponse,
+      auteur: _user?.name ?? '',
+      date: DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now()),
+    );
+    suiviAppels.add(appel);
+    return appel;
   }
 
   @override

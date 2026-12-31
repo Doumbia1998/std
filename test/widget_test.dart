@@ -872,6 +872,31 @@ void main() {
       findsNWidgets(3),
     );
 
+    // Impression : au nom du client, retirer le client vide la facture.
+    await tester.tap(find.text('Imprimer'));
+    await tester.pumpAndSettle();
+    Finder resume(String t) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.textContaining(t),
+    );
+    expect(resume('236'), findsOneWidget);
+    expect(resume('Doit : '), findsOneWidget);
+    final chip = find.byType(FilterChip);
+    await tester.tap(chip.first);
+    await tester.pumpAndSettle();
+    expect(resume('Doit : '), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('facture-imprimer')))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(chip.first);
+    await tester.tap(find.byKey(const ValueKey('facture-regroupee-true')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+
     // Même camion, même date : un seul voyage, les BL des deux dossiers se suivent.
     await tester.ensureVisible(find.byTooltip('Transport'));
     await tester.tap(find.byTooltip('Transport'));
@@ -2466,5 +2491,267 @@ void main() {
     expect(backend.clients, hasLength(1));
     expect(find.byKey(const ValueKey('delete-dossier-z1')), findsNothing);
     expect(find.byKey(const ValueKey('delete-dossier-z2')), findsOneWidget);
+  });
+
+  testWidgets('A grouped invoice bills several clients at once', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1700, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backend = erpBackend as MemoryErpBackend;
+    final a = Client(id: 'a', nom: 'Client A', telephone: '');
+    final b = Client(id: 'b', nom: 'Client B', telephone: '');
+    backend.clients.addAll([a, b]);
+    TransitDossier dossier(String id, Client client, List<String> tcs) =>
+        TransitDossier(
+          id: id,
+          numDossier: 'STT-$id',
+          numBL: 'BL-$id',
+          numLB: '',
+          client: client,
+          nbConteneurs: tcs.length,
+          dateDebut: '01/12/2026',
+          conteneurs: [
+            for (final n in tcs)
+              TransitContainer(numero: n, type: '40 pieds', marchandise: 'Riz'),
+          ],
+        );
+    final deja = dossier('d4', b, ['TC5']);
+    deja.factureClient
+      ..statut = 'Clôturée'
+      ..montant = 1000;
+    backend.dossiers.addAll([
+      dossier('d1', a, ['TC1', 'TC2']),
+      dossier('d2', b, ['TC3']),
+      dossier('d3', b, ['TC4']),
+      deja,
+    ]);
+    backend.suiviConteneurs.add(
+      const SuiviConteneur(dossierId: 'd1', numero: 'TC1', plaque: 'AB 77'),
+    );
+    await tester.pumpWidget(const TransitTrackerApp());
+    await tester.enterText(find.byType(TextField).at(0), 'admin');
+    await tester.enterText(find.byType(TextField).at(1), '1234');
+    await tester.tap(find.text('SE CONNECTER'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Factures'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Facture groupée').last);
+    await tester.pumpAndSettle();
+    Future<void> toucher(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> saisir(String key, String text) async {
+      await tester.ensureVisible(find.byKey(ValueKey(key)));
+      await tester.enterText(find.byKey(ValueKey(key)), text);
+      await tester.pumpAndSettle();
+    }
+
+    await toucher('groupee-new');
+    // Le BL déjà facturé n'est pas proposé.
+    expect(find.text('Client B (2)'), findsOneWidget);
+    await toucher('groupee-client-a');
+    await toucher('groupee-client-b');
+    await toucher('groupee-bl-d3');
+    await saisir('groupee-numero', '28');
+    await saisir('groupee-d1-0-0', '800000');
+    await saisir('groupee-d1-0-5', '200000');
+    await saisir('groupee-d1-1-0', '800 000');
+    // Un BL sans montant bloque la facture.
+    await toucher('groupee-save');
+    expect(find.textContaining('BL-d2'), findsWidgets);
+    expect(backend.facturesGroupees, isEmpty);
+    await tester.tap(find.text('Compris'));
+    await tester.pumpAndSettle();
+    await saisir('groupee-d2-0-0', '500000');
+    await toucher('groupee-save');
+
+    final f = backend.facturesGroupees.single;
+    expect(f.dossierIds, ['d1', 'd2']);
+    final d1 = backend.dossiers.first;
+    expect(d1.factureClient.reference, '28-01');
+    expect(d1.soldeClient, 1800000);
+    expect(d1.factureClient.lignes.first.avanceCamion, 200000);
+    expect(backend.dossiers[2].estFacture, isFalse);
+    // Détaillée : trois conteneurs. Regroupée : une ligne par client.
+    final grille = find.byWidgetPredicate((w) => w is ErpGrid).last;
+    Finder dans(String t) =>
+        find.descendant(of: grille, matching: find.text(t));
+    expect(dans('Client A'), findsNWidgets(2));
+    expect(dans('AB 77'), findsOneWidget);
+    await toucher('groupee-vue-true');
+    expect(dans('Client A'), findsOneWidget);
+    expect(dans('2X40'), findsOneWidget);
+    await toucher('groupee-print');
+    expect(find.byKey(const ValueKey('facture-client-b')), findsOneWidget);
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Containers are tracked from the telex to the empty return', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1700, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    String jour(int delta) {
+      final now = DateTime.now();
+      return DateFormat(
+        'dd/MM/yyyy',
+      ).format(DateTime(now.year, now.month, now.day + delta));
+    }
+
+    final backend = erpBackend as MemoryErpBackend;
+    final client = Client(id: 'c1', nom: 'Client Suivi', telephone: '');
+    backend.clients.add(client);
+    TransitDossier dossier(String id, String conteneur, int arrivee) =>
+        TransitDossier(
+          id: id,
+          numDossier: 'STT-$id',
+          numBL: 'BL-$id',
+          numLB: '',
+          client: client,
+          nbConteneurs: 1,
+          dateDebut: jour(-40),
+          dateArriveeBateau: jour(arrivee),
+          conteneurs: [
+            TransitContainer(
+              numero: conteneur,
+              type: '40 pieds',
+              marchandise: 'Riz',
+            ),
+          ],
+        );
+    backend.dossiers.addAll([
+      dossier('port', 'msku 111', -8),
+      dossier('camion', 'TCLU222', -30),
+      dossier('sansnumero', '', 5),
+    ]);
+    backend.suiviDossiers.add(
+      const SuiviDossier(dossierId: 'port', joursFranchise: 10, version: 1),
+    );
+    // Parti il y a 20 jours d'après la facture transitaire : 3 jours restants.
+    backend.facturesTransitaire.add(
+      FactureTransitaire(
+        id: 'ft1',
+        reference: 'FT-1',
+        transitaireId: '',
+        dateEmission: jour(-20),
+        lignes: [
+          FactureTransitaireLigne(
+            dossierId: 'camion',
+            numeroConteneur: 'TCLU222',
+            dateDepart: jour(-20),
+            plaque: 'AB 123',
+            telephoneChauffeur: '77 000 00 00',
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(const TransitTrackerApp());
+    await tester.enterText(find.byType(TextField).at(0), 'admin');
+    await tester.enterText(find.byType(TextField).at(1), '1234');
+    await tester.tap(find.text('SE CONNECTER'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Suivi logistique'));
+    await tester.tap(find.byTooltip('Suivi logistique'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Suivi des dossiers').last);
+    await tester.pumpAndSettle();
+
+    Finder dans(String text) => find.descendant(
+      of: find.byWidgetPredicate((w) => w is ErpGrid),
+      matching: find.text(text),
+    );
+    Future<void> toucher(Finder f) async {
+      await tester.tap(f);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> onglet(String nom) =>
+        toucher(find.byKey(ValueKey('suivi-onglet-$nom')));
+
+    // Une ligne par BL : bateau arrivé ou attendu. Le conteneur déjà sorti du
+    // port n'y est plus.
+    expect(find.text('Dossiers en cours (1)'), findsOneWidget);
+    expect(find.text('Dossiers en attente (1)'), findsOneWidget);
+    expect(find.text('Sans télex ou original (2)'), findsOneWidget);
+    expect(find.text('Conteneurs en cours (3)'), findsOneWidget);
+    for (final t in ['BL-port', 'Riz', '1X40', 'Pas de télex']) {
+      expect(dans(t), findsOneWidget);
+    }
+    // BL original avec BAD : la situation passe au vert.
+    await onglet('dossiersEnAttente');
+    await toucher(dans('BL-sansnumero'));
+    await toucher(find.byKey(const ValueKey('suivi-modifier')));
+    await toucher(find.byKey(const ValueKey('suivi-document-original')));
+    await tester.enterText(
+      find.byKey(const ValueKey('suivi-observations')),
+      'En attente des 2 autres originaux',
+    );
+    await toucher(find.byKey(const ValueKey('suivi-save')));
+    expect(dans('Originaux incomplets'), findsOneWidget);
+    expect(dans('En attente des 2 autres originaux'), findsOneWidget);
+    await toucher(find.byKey(const ValueKey('suivi-modifier')));
+    await toucher(find.byKey(const ValueKey('suivi-bad')));
+    await toucher(find.text('Choisir'));
+    await toucher(find.byKey(const ValueKey('suivi-save')));
+    expect(dans('BAD ${jour(0)}'), findsOneWidget);
+    expect(find.text('Sans télex ou original (1)'), findsOneWidget);
+    backend.suiviDossiers.removeWhere((s) => s.dossierId == 'sansnumero');
+
+    await onglet('enCours');
+    expect(find.text('Surestaries à surveiller (1)'), findsOneWidget);
+    expect(find.text('Chauffeurs à appeler (1)'), findsOneWidget);
+    expect(dans('2 j restants'), findsOneWidget);
+    expect(dans('3 j restants'), findsOneWidget);
+    expect(dans(jour(3)), findsOneWidget);
+    expect(dans('Numéro à saisir'), findsOneWidget);
+    // Le délai le plus proche est en haut.
+    expect(
+      tester.getTopLeft(dans('MSKU111')).dy,
+      lessThan(tester.getTopLeft(dans('TCLU222')).dy),
+    );
+
+    // Télex confirmé : la ligne passe au vert et sort de la liste.
+    await toucher(dans('MSKU111'));
+    await toucher(find.byKey(const ValueKey('suivi-telex')));
+    expect(backend.suiviDossiers.single.telexLe, jour(0));
+    expect(backend.suiviDossiers.single.joursFranchise, 10);
+    expect(find.text('Sans télex ou original (0)'), findsOneWidget);
+
+    // Appel au chauffeur, puis retour du conteneur.
+    await onglet('appels');
+    await toucher(dans('TCLU222'));
+    await toucher(find.byKey(const ValueKey('suivi-appel')));
+    expect(find.text('77 000 00 00'), findsWidgets);
+    await tester.enterText(
+      find.byKey(const ValueKey('suivi-appel-reponse')),
+      'Rend demain',
+    );
+    await tester.pumpAndSettle();
+    await toucher(find.byKey(const ValueKey('suivi-appel-save')));
+    expect(backend.suiviAppels.single.reponse, 'Rend demain');
+    await toucher(find.byKey(const ValueKey('suivi-modifier')));
+    await toucher(find.byKey(const ValueKey('suivi-retour')));
+    await toucher(find.text('Choisir'));
+    await toucher(find.byKey(const ValueKey('suivi-save')));
+    final rendu = backend.suiviConteneurs.single;
+    expect(rendu.dateChargement, jour(-20));
+    expect(rendu.dateRetour, jour(0));
+    expect(rendu.plaque, 'AB 123');
+    expect(backend.suiviDossiers.length, 1);
+    expect(find.text('Chauffeurs à appeler (0)'), findsOneWidget);
+    expect(find.text('Conteneurs rendus (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
