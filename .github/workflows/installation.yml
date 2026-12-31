@@ -18,6 +18,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Laisser le port 443 de la machine GitHub libre
+        # Un service de GitHub écoute parfois sur 127.0.0.2:443 : ici, on ne publie
+        # l'application que sur 127.0.0.1. Le VPS n'est pas concerné.
+        run: |
+          cat > deploy/compose.override.yaml <<'FIN'
+          services:
+            caddy:
+              ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"]
+          FIN
       - name: Installer
         # Le mot de passe affiché est celui de cette machine jetable.
         run: sudo --preserve-env=DOMAINE deploy/installer.sh
