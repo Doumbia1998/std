@@ -1,17 +1,8 @@
-# stt
+# sylla-transit-dakar
 
-A new Flutter project.
+ERP de suivi des dossiers de transit : interface Flutter et API Node.js/PostgreSQL.
 
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- Interface web : racine du dépôt, construite avec le `Dockerfile` (port 80).
+  L'argument de construction `API_BASE_URL` (obligatoire) définit l'adresse de l'API.
+- API : dossier `backend/`, voir [backend/README.md](backend/README.md).
+- Mise en ligne : voir [DEPLOIEMENT.md](DEPLOIEMENT.md).

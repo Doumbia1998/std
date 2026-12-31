@@ -1,11 +1,14 @@
-# Interface web Flutter de Sylla Transit ERP (déployée sur erp.stt-ml.com via Coolify)
+# Interface web Flutter de Sylla Transit Dakar (voir DEPLOIEMENT.md)
 
 FROM ghcr.io/cirruslabs/flutter:3.41.3 AS build
 WORKDIR /app
 COPY pubspec.yaml pubspec.lock ./
 RUN flutter pub get
 COPY . .
-RUN flutter build web --release
+# Adresse de l’API, obligatoire : sans elle, la construction s’arrête.
+ARG API_BASE_URL
+RUN test -n "$API_BASE_URL" || (echo "API_BASE_URL manquant" >&2; exit 1)
+RUN flutter build web --release --dart-define=API_BASE_URL=$API_BASE_URL
 
 FROM nginx:1.27-alpine
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

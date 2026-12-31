@@ -284,10 +284,9 @@ abstract class ErpBackend {
   Future<void> deleteDossier(TransitDossier dossier);
 }
 
-const _apiBaseUrl = String.fromEnvironment(
-  'API_BASE_URL',
-  defaultValue: 'https://api.stt-ml.com',
-);
+// Adresse de l'API, à fournir à la construction :
+// --dart-define=API_BASE_URL=https://api.mon-domaine.com
+const _apiBaseUrl = String.fromEnvironment('API_BASE_URL');
 
 ErpBackend erpBackend = HttpErpBackend(_apiBaseUrl);
 
@@ -300,6 +299,11 @@ class HttpErpBackend implements ErpBackend {
     : _http = client ?? http.Client();
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
+    if (baseUrl.isEmpty) {
+      throw const ErpBackendException(
+        'Adresse du serveur non configurée (API_BASE_URL).',
+      );
+    }
     final request = http.Request(method, Uri.parse('$baseUrl/api/v1$path'))
       ..headers['Content-Type'] = 'application/json';
     if (_token != null) request.headers['Authorization'] = 'Bearer $_token';

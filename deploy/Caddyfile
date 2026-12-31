@@ -1,0 +1,7 @@
+erp.{$DOMAINE} {
+	reverse_proxy web:80
+}
+
+api.{$DOMAINE} {
+	reverse_proxy api:3000
+}

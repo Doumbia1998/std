@@ -21,7 +21,7 @@ test('health endpoint reports the API status', async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     status: 'ok',
-    service: 'stt-erp-api',
+    service: 'sylla-transit-dakar-api',
   });
 });
 

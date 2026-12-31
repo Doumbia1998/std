@@ -22,7 +22,7 @@ before(async () => {
   await migrate(pool, () => {});
   await migrate(pool, () => {}); // idempotent
   await ensureInitialAdmin(pool, () => {});
-  server = createApp({ pool, corsOrigins: 'https://erp.stt-ml.com' }).listen(0, '127.0.0.1');
+  server = createApp({ pool, corsOrigins: 'https://erp.example.test' }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
 });
