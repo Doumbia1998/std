@@ -1,80 +1,59 @@
 # Mettre en ligne sylla-transit-dakar
 
 Installation neuve : nouveau VPS, nouveau domaine, nouvelle base vide.
-Ce projet ne doit utiliser aucune adresse, base ou serveur de l'ancien projet.
-Remplacez partout `VOTRE-DOMAINE` par le domaine acheté.
+Ce projet ne doit utiliser aucune adresse, base ou serveur de l'ancien projet
+(attention, `std-ml.com` et l'ancien domaine ne diffèrent que d'une lettre).
 
-GitHub construit l'application et l'API. Le VPS les télécharge et les fait tourner :
-un petit serveur comme Hostinger KVM 1 (1 vCPU, 4 Go de RAM) convient pour commencer.
-Coolify n'est pas utilisé, car il demande au moins 2 vCPU.
+- **VPS** : Hostinger, **Ubuntu 24.04 LTS** sans panneau, IP `191.45.25.80`
+- **Application** : `https://erp.std-ml.com`
+- **API** : `https://api.std-ml.com`
 
-## 1. Acheter
+## 1. Adresses (DNS)
 
-- **VPS** : Hostinger KVM 1, système **Ubuntu 24.04 LTS** sans panneau.
-- **Domaine** : un seul suffit, `erp` et `api` sont des sous-domaines gratuits.
+Dans la zone DNS de `std-ml.com`, créez deux enregistrements :
 
-## 2. Adresses (DNS)
-
-Chez le vendeur du domaine, créez deux enregistrements vers l'adresse IP du nouveau VPS :
-
-| Type | Nom | Usage |
+| Type | Nom | Valeur |
 |---|---|---|
-| A | `erp` | Application : `https://erp.VOTRE-DOMAINE` |
-| A | `api` | API : `https://api.VOTRE-DOMAINE` |
+| A | `erp` | `191.45.25.80` |
+| A | `api` | `191.45.25.80` |
 
+S'il existe déjà un enregistrement `erp` ou `api` (A, AAAA ou CNAME), remplacez-le.
 Si le VPS a un pare-feu, ouvrez les ports 22, 80 et 443.
 
-## 3. Construire sur GitHub
+## 2. Installer
 
-1. Dans le dépôt : **Settings > Secrets and variables > Actions > Variables >
-   New repository variable**. Nom : `API_BASE_URL`. Valeur : `https://api.VOTRE-DOMAINE`
-   (sans `/` à la fin).
-2. **Actions > Images Docker > Run workflow**, sur la branche `main`.
-3. Attendez que les deux constructions soient vertes.
-
-## 4. Autoriser le VPS à télécharger les images
-
-Sur GitHub : **Settings (de votre compte) > Developer settings > Personal access tokens >
-Tokens (classic)**. Créez un jeton avec le seul droit `read:packages`
-(et `repo` si le dépôt est privé). Gardez-le secret.
-
-## 5. Installer sur le VPS
-
-En `root` :
+Connectez-vous au VPS en `root` (`ssh root@191.45.25.80`, ou le terminal du navigateur
+chez Hostinger), puis collez :
 
 ```bash
-curl -fsSL https://get.docker.com | sh
-docker login ghcr.io -u Doumbia1998        # collez le jeton comme mot de passe
-git clone https://github.com/Doumbia1998/sylla-transit-dakar.git /opt/sylla
-cd /opt/sylla/deploy
-cp .env.example .env && chmod 600 .env
-openssl rand -hex 24                       # à copier dans POSTGRES_PASSWORD
-nano .env                                  # domaine et mots de passe
-docker compose up -d
+apt-get update && apt-get install -y git curl openssl cron
+git clone https://github.com/Doumbia1998/std.git /opt/sylla
+bash /opt/sylla/deploy/installer.sh
 ```
 
-Le certificat HTTPS et les tables de la base sont créés automatiquement.
-Vérifiez `https://api.VOTRE-DOMAINE/ready`, puis ouvrez `https://erp.VOTRE-DOMAINE`
-et connectez-vous avec le compte `admin`.
+Le script installe Docker, crée les mots de passe, construit l'application, démarre tout
+et programme une sauvegarde chaque nuit. À la fin, il affiche le mot de passe du compte
+`admin` : notez-le et ne le partagez pas.
 
-Ne changez plus `POSTGRES_PASSWORD` après le premier démarrage : la base garde l'ancien.
+Le certificat HTTPS est créé automatiquement dès que le DNS mène au VPS.
 
-## 6. Sauvegarder
+## 3. Vérifier
 
-Chaque nuit à 2 h (heure du serveur), avec 14 copies conservées :
+Ouvrez `https://api.std-ml.com/ready`, puis `https://erp.std-ml.com`, et connectez-vous
+avec le compte `admin`.
+
+## 4. Mettre à jour
+
+Après une fusion dans `main` :
 
 ```bash
-(crontab -l 2>/dev/null; echo "0 2 * * * /opt/sylla/deploy/sauvegarde.sh") | crontab -
+cd /opt/sylla && git pull && bash deploy/installer.sh
 ```
 
-Les copies sont dans `/root/sauvegardes`, sur le VPS lui-même. Téléchargez-en une
-régulièrement ailleurs, sinon une panne du VPS les emporterait aussi.
+La base est sauvegardée avant chaque mise à jour, et les mots de passe ne changent pas.
 
-## 7. Mettre à jour
+## Sauvegardes
 
-Après une fusion dans `main`, attendez la fin d'« Images Docker » sur GitHub, puis :
-
-```bash
-cd /opt/sylla && git pull && cd deploy && ./sauvegarde.sh
-docker compose pull && docker compose up -d
-```
+Les 14 dernières copies sont dans `/root/sauvegardes`, sur le VPS lui-même.
+Téléchargez-en une régulièrement ailleurs, sinon une panne du VPS les emporterait aussi.
+Le fichier `/opt/sylla/deploy/.env` contient les mots de passe : ne le supprimez pas.
