@@ -824,9 +824,16 @@ SuiviDossier suiviDossierFromJson(Map<String, dynamic> json) => SuiviDossier(
   badLe: _str(json['badLe']),
   dateArrivee: _str(json['dateArrivee']),
   joursFranchise: (json['joursFranchise'] as num?)?.toInt(),
+  responsableId: _str(json['responsableId']),
   observations: _str(json['observations']),
   version: (json['version'] as num?)?.toInt() ?? 0,
 );
+
+SuiviParametres suiviParametresFromJson(Map<String, dynamic>? json) =>
+    SuiviParametres(
+      facturationId: _str(json?['facturationId']),
+      clotureId: _str(json?['clotureId']),
+    );
 
 SuiviConteneur suiviConteneurFromJson(Map<String, dynamic> json) =>
     SuiviConteneur(

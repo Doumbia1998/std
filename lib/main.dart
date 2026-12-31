@@ -147,6 +147,8 @@ final List<SuiviDossier> _suiviDossiers = [];
 final List<SuiviConteneur> _suiviConteneurs = [];
 final List<SuiviAppel> _suiviAppels = [];
 final List<FactureGroupee> _facturesGroupees = [];
+final List<AgentVoyage> _agentsSuivi = [];
+SuiviParametres _suiviParametres = const SuiviParametres();
 CaisseParametres _caisseParametres = CaisseParametres();
 
 void _loadErpData(ErpData data) {
@@ -205,6 +207,10 @@ void _loadErpData(ErpData data) {
   _suiviDossiers
     ..clear()
     ..addAll(data.suiviDossiers);
+  _suiviParametres = data.suiviParametres;
+  _agentsSuivi
+    ..clear()
+    ..addAll(data.agentsSuivi);
   _facturesGroupees
     ..clear()
     ..addAll(data.facturesGroupees);
