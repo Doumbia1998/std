@@ -34,6 +34,7 @@ part 'pages/journal_saisie_page.dart';
 part 'pages/tableau_de_bord_page.dart';
 part 'pages/reglements_page.dart';
 part 'pages/reinitialisation_page.dart';
+part 'pages/suivi_logistique_page.dart';
 part 'pages/transporteurs_page.dart';
 part 'pages/voyage_modules_page.dart';
 part 'pages/voyages_page.dart';
@@ -140,6 +141,9 @@ final List<FactureAgent> _facturesAgent = [];
 final List<BonCaisse> _bonsCaisse = [];
 final List<CaisseMouvement> _caisseMouvements = [];
 final List<CaisseCloture> _caisseClotures = [];
+final List<SuiviDossier> _suiviDossiers = [];
+final List<SuiviConteneur> _suiviConteneurs = [];
+final List<SuiviAppel> _suiviAppels = [];
 CaisseParametres _caisseParametres = CaisseParametres();
 
 void _loadErpData(ErpData data) {
@@ -195,6 +199,15 @@ void _loadErpData(ErpData data) {
   _caisseClotures
     ..clear()
     ..addAll(data.caisseClotures);
+  _suiviDossiers
+    ..clear()
+    ..addAll(data.suiviDossiers);
+  _suiviConteneurs
+    ..clear()
+    ..addAll(data.suiviConteneurs);
+  _suiviAppels
+    ..clear()
+    ..addAll(data.suiviAppels);
   _caisseParametres = data.caisseParametres ?? CaisseParametres();
 }
 
@@ -701,6 +714,7 @@ class MainNavigationPage extends StatefulWidget {
       'Enquête',
       'Dépenses & Frais',
       'Caisse',
+      _moduleSuivi,
     },
   });
   @override
@@ -742,6 +756,9 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     ]),
     ErpModule('Dossier', Icons.folder_copy_rounded, [
       ErpMenuItem('Dossiers', Icons.folder_copy_rounded),
+    ]),
+    ErpModule(_moduleSuivi, Icons.directions_boat_rounded, [
+      ErpMenuItem('Conteneurs en cours', Icons.directions_boat_rounded),
     ]),
     ErpModule('Transport', Icons.local_shipping_rounded, [
       ErpMenuItem('Voyages', Icons.route_rounded),
@@ -965,6 +982,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
           prestataires: _prestataires,
           journals: _journalCodes,
         );
+      case 'Conteneurs en cours':
+        return const SuiviLogistiquePage();
       case 'Clients':
         return ClientsPage(clients: _clients, comptes: _planAccounts);
       case 'Prestataires':
@@ -1115,6 +1134,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         : const <AffectationVoyage>[];
     final dossierAlerts = agentOnly ? const <TransitDossier>[] : openDossiers;
     final voyageAlerts = [
+      if (widget.authorizedModules.contains(_moduleSuivi))
+        ..._suiviNotifications(),
       for (final module in fraisParModuleVoyage.keys)
         if (widget.authorizedModules.contains(module))
           ..._voyageNotifications(module),
@@ -1831,7 +1852,7 @@ class _ErpUserFormDialogState extends State<_ErpUserFormDialog> {
       case 'Agent Enquête':
         return {'Enquête'};
       default:
-        return {'Gestion', 'Dossier', 'Transport'};
+        return {'Gestion', 'Dossier', 'Transport', _moduleSuivi};
     }
   }
 

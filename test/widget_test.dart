@@ -2467,4 +2467,136 @@ void main() {
     expect(find.byKey(const ValueKey('delete-dossier-z1')), findsNothing);
     expect(find.byKey(const ValueKey('delete-dossier-z2')), findsOneWidget);
   });
+
+  testWidgets('Containers are tracked from the telex to the empty return', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1700, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    String jour(int delta) {
+      final now = DateTime.now();
+      return DateFormat(
+        'dd/MM/yyyy',
+      ).format(DateTime(now.year, now.month, now.day + delta));
+    }
+
+    final backend = erpBackend as MemoryErpBackend;
+    final client = Client(id: 'c1', nom: 'Client Suivi', telephone: '');
+    backend.clients.add(client);
+    TransitDossier dossier(String id, String conteneur, int arrivee) =>
+        TransitDossier(
+          id: id,
+          numDossier: 'STT-$id',
+          numBL: 'BL-$id',
+          numLB: '',
+          client: client,
+          nbConteneurs: 1,
+          dateDebut: jour(-40),
+          dateArriveeBateau: jour(arrivee),
+          conteneurs: [
+            TransitContainer(
+              numero: conteneur,
+              type: '40 pieds',
+              marchandise: 'Riz',
+            ),
+          ],
+        );
+    backend.dossiers.addAll([
+      dossier('port', 'msku 111', -8),
+      dossier('camion', 'TCLU222', -30),
+      dossier('sansnumero', '', 5),
+    ]);
+    backend.suiviDossiers.add(
+      const SuiviDossier(dossierId: 'port', joursFranchise: 10, version: 1),
+    );
+    // Parti il y a 20 jours d'après la facture transitaire : 3 jours restants.
+    backend.facturesTransitaire.add(
+      FactureTransitaire(
+        id: 'ft1',
+        reference: 'FT-1',
+        transitaireId: '',
+        dateEmission: jour(-20),
+        lignes: [
+          FactureTransitaireLigne(
+            dossierId: 'camion',
+            numeroConteneur: 'TCLU222',
+            dateDepart: jour(-20),
+            plaque: 'AB 123',
+            telephoneChauffeur: '77 000 00 00',
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(const TransitTrackerApp());
+    await tester.enterText(find.byType(TextField).at(0), 'admin');
+    await tester.enterText(find.byType(TextField).at(1), '1234');
+    await tester.tap(find.text('SE CONNECTER'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Suivi logistique'));
+    await tester.tap(find.byTooltip('Suivi logistique'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Conteneurs en cours').last);
+    await tester.pumpAndSettle();
+
+    final grid = find.byKey(const ValueKey('suivi-grid'));
+    Finder dans(String text) =>
+        find.descendant(of: grid, matching: find.text(text));
+    Future<void> toucher(Finder f) async {
+      await tester.tap(f);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> onglet(String nom) =>
+        toucher(find.byKey(ValueKey('suivi-onglet-$nom')));
+
+    expect(find.text('En cours (3)'), findsOneWidget);
+    expect(find.text('Télex à confirmer (3)'), findsOneWidget);
+    expect(find.text('Surestaries à surveiller (1)'), findsOneWidget);
+    expect(find.text('Chauffeurs à appeler (1)'), findsOneWidget);
+    expect(dans('2 j restants'), findsOneWidget);
+    expect(dans('3 j restants'), findsOneWidget);
+    expect(dans(jour(3)), findsOneWidget);
+    expect(dans('Numéro à saisir'), findsOneWidget);
+    // Le délai le plus proche est en haut.
+    expect(
+      tester.getTopLeft(dans('MSKU111')).dy,
+      lessThan(tester.getTopLeft(dans('TCLU222')).dy),
+    );
+
+    // Télex confirmé : la ligne passe au vert et sort de la liste.
+    await toucher(dans('MSKU111'));
+    await toucher(find.byKey(const ValueKey('suivi-telex')));
+    expect(backend.suiviDossiers.single.telexLe, jour(0));
+    expect(backend.suiviDossiers.single.joursFranchise, 10);
+    expect(find.text('Télex à confirmer (2)'), findsOneWidget);
+
+    // Appel au chauffeur, puis retour du conteneur.
+    await onglet('appels');
+    await toucher(dans('TCLU222'));
+    await toucher(find.byKey(const ValueKey('suivi-appel')));
+    expect(find.text('77 000 00 00'), findsWidgets);
+    await tester.enterText(
+      find.byKey(const ValueKey('suivi-appel-reponse')),
+      'Rend demain',
+    );
+    await tester.pumpAndSettle();
+    await toucher(find.byKey(const ValueKey('suivi-appel-save')));
+    expect(backend.suiviAppels.single.reponse, 'Rend demain');
+    await toucher(find.byKey(const ValueKey('suivi-modifier')));
+    await toucher(find.byKey(const ValueKey('suivi-retour')));
+    await toucher(find.text('Choisir'));
+    await toucher(find.byKey(const ValueKey('suivi-save')));
+    final rendu = backend.suiviConteneurs.single;
+    expect(rendu.dateChargement, jour(-20));
+    expect(rendu.dateRetour, jour(0));
+    expect(rendu.plaque, 'AB 123');
+    expect(backend.suiviDossiers.length, 1);
+    expect(find.text('Chauffeurs à appeler (0)'), findsOneWidget);
+    expect(find.text('Conteneurs rendus (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

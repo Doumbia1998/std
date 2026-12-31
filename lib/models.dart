@@ -1107,3 +1107,81 @@ double soldeCaisse(String caisse, Iterable<CaisseMouvement> mouvements) =>
       caisse,
       mouvements,
     ).fold(0, (s, e) => s + e.recette - e.depense);
+
+// --- Suivi logistique ---
+
+// Jours accordés après le chargement du camion pour rendre le conteneur vide.
+const joursDetention = 23;
+
+// Suivi d'un BL (un dossier) : télex et surestaries.
+class SuiviDossier {
+  final String dossierId;
+  final String compagnie;
+  // Date et auteur de la confirmation du télex ('' : pas encore confirmé).
+  final String telexLe;
+  final String telexPar;
+  // '' : la date d'arrivée du bateau est celle du dossier.
+  final String dateArrivee;
+  // Jours gratuits de la compagnie maritime (null : pas encore saisis).
+  final int? joursFranchise;
+  final String observations;
+  final int version;
+
+  const SuiviDossier({
+    required this.dossierId,
+    this.compagnie = '',
+    this.telexLe = '',
+    this.telexPar = '',
+    this.dateArrivee = '',
+    this.joursFranchise,
+    this.observations = '',
+    this.version = 0,
+  });
+
+  bool get telexConfirme => telexLe.isNotEmpty;
+}
+
+// Suivi d'un conteneur : chargement du camion et retour du conteneur vide.
+class SuiviConteneur {
+  final String dossierId;
+  final String numero;
+  final String dateChargement;
+  final String dateRetour;
+  final String plaque;
+  final String chauffeur;
+  final String telephone;
+  final int version;
+
+  const SuiviConteneur({
+    required this.dossierId,
+    required this.numero,
+    this.dateChargement = '',
+    this.dateRetour = '',
+    this.plaque = '',
+    this.chauffeur = '',
+    this.telephone = '',
+    this.version = 0,
+  });
+
+  // Même règle que le serveur : majuscules, sans espace.
+  static String normaliser(String numero) =>
+      numero.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+}
+
+// Appel passé à un chauffeur pour le retour du conteneur.
+class SuiviAppel {
+  final String dossierId;
+  final String numero;
+  final String reponse;
+  final String auteur;
+  // « jj/mm/aaaa hh:mm »
+  final String date;
+
+  const SuiviAppel({
+    required this.dossierId,
+    required this.numero,
+    required this.reponse,
+    this.auteur = '',
+    this.date = '',
+  });
+}

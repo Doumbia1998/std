@@ -1,0 +1,952 @@
+part of '../main.dart';
+
+// --- SUIVI LOGISTIQUE : télex, surestaries (conteneur au port) et détention
+// (conteneur sorti, pas encore rendu), avec les chauffeurs à appeler ---
+
+const _suiviVert = Color(0xFF15803D);
+const _suiviOrange = Color(0xFFC2410C);
+const _suiviRouge = Color(0xFFDC2626);
+const _moduleSuivi = 'Suivi logistique';
+
+enum _Niveau {
+  vert(_suiviVert),
+  orange(_suiviOrange),
+  rouge(_suiviRouge),
+  neutre(_gridMuted);
+
+  final Color color;
+  const _Niveau(this.color);
+}
+
+// Nombre de jours calendaires entre deux dates (sans effet des heures).
+int _joursEntre(DateTime de, DateTime a) => DateTime.utc(
+  a.year,
+  a.month,
+  a.day,
+).difference(DateTime.utc(de.year, de.month, de.day)).inDays;
+
+DateTime _plusJours(DateTime date, int jours) =>
+    DateTime(date.year, date.month, date.day + jours);
+
+String _frDate(DateTime? date) =>
+    date == null ? '' : DateFormat('dd/MM/yyyy').format(date);
+
+// Une ligne du tableau : un conteneur d'un dossier (numéro vide : le BL dont
+// les conteneurs ne sont pas encore numérotés).
+class _SuiviRow {
+  final TransitDossier dossier;
+  final String numero;
+  final TransitContainer? conteneur;
+  final SuiviDossier bl;
+  final SuiviConteneur suivi;
+  final List<SuiviAppel> appels;
+  // Date de départ du camion sur la facture transitaire, quand le chargement
+  // n'est pas encore saisi ici.
+  final String departFacture;
+  final DateTime aujourdhui;
+
+  const _SuiviRow({
+    required this.dossier,
+    required this.numero,
+    required this.conteneur,
+    required this.bl,
+    required this.suivi,
+    required this.appels,
+    required this.departFacture,
+    required this.aujourdhui,
+  });
+
+  String get id => '${dossier.id}|$numero';
+
+  DateTime? get arrivee => _parseFrDate(
+    bl.dateArrivee.isNotEmpty ? bl.dateArrivee : dossier.dateArriveeBateau,
+  );
+  DateTime? get chargement => _parseFrDate(
+    suivi.dateChargement.isNotEmpty ? suivi.dateChargement : departFacture,
+  );
+  DateTime? get retour => _parseFrDate(suivi.dateRetour);
+  bool get estCharge => chargement != null;
+  bool get estRendu => retour != null;
+
+  // Surestaries : arrivée du bateau + jours gratuits de la compagnie.
+  DateTime? get limitePort => arrivee == null || bl.joursFranchise == null
+      ? null
+      : _plusJours(arrivee!, bl.joursFranchise!);
+  int? get restePort => estCharge || limitePort == null
+      ? null
+      : _joursEntre(aujourdhui, limitePort!);
+
+  (String, _Niveau) get etatPort {
+    if (estCharge) return ('Sorti du port', _Niveau.neutre);
+    if (arrivee == null) return ('Arrivée à saisir', _Niveau.neutre);
+    if (bl.joursFranchise == null) {
+      return ('Jours gratuits à saisir', _Niveau.neutre);
+    }
+    final reste = restePort!;
+    return (
+      _resteText(reste),
+      reste < 0
+          ? _Niveau.rouge
+          : reste <= 3
+          ? _Niveau.orange
+          : _Niveau.vert,
+    );
+  }
+
+  // Détention : chargement du camion + 23 jours, jusqu'au retour du vide.
+  DateTime? get limiteDetention =>
+      chargement == null ? null : _plusJours(chargement!, joursDetention);
+  int? get resteDetention => estRendu || limiteDetention == null
+      ? null
+      : _joursEntre(aujourdhui, limiteDetention!);
+
+  (String, _Niveau) get etatDetention {
+    if (estRendu) return ('Rendu le ${suivi.dateRetour}', _Niveau.neutre);
+    if (!estCharge) return ('Pas encore chargé', _Niveau.neutre);
+    final reste = resteDetention!;
+    return (
+      _resteText(reste),
+      reste <= 2
+          ? _Niveau.rouge
+          : reste <= 7
+          ? _Niveau.orange
+          : _Niveau.vert,
+    );
+  }
+
+  bool get telexARelancer => !bl.telexConfirme && !estRendu;
+  bool get portUrgent =>
+      const {_Niveau.rouge, _Niveau.orange}.contains(etatPort.$2);
+  bool get aAppeler =>
+      const {_Niveau.rouge, _Niveau.orange}.contains(etatDetention.$2);
+
+  // Jours avant le prochain délai : sert à mettre les plus urgents en haut.
+  int get urgence => resteDetention ?? restePort ?? 100000;
+
+  static String _resteText(int reste) => reste < 0
+      ? 'Dépassé de ${-reste} j'
+      : reste == 0
+      ? 'Dernier jour'
+      : '$reste j restants';
+}
+
+List<_SuiviRow> _buildSuivi(DateTime aujourdhui) {
+  final bls = {for (final s in _suiviDossiers) s.dossierId: s};
+  final suivis = {
+    for (final s in _suiviConteneurs) '${s.dossierId}|${s.numero}': s,
+  };
+  final appels = <String, List<SuiviAppel>>{};
+  for (final a in _suiviAppels) {
+    appels.putIfAbsent('${a.dossierId}|${a.numero}', () => []).add(a);
+  }
+  final camions = <String, Vehicule>{
+    for (final p in _prestataires)
+      for (final v in p.vehicules) _normalizePlate(v.plaque): v,
+  };
+  final lignes = <String, FactureTransitaireLigne>{
+    for (final f in _facturesTransitaire)
+      for (final l in f.lignes)
+        '${l.dossierId}|${SuiviConteneur.normaliser(l.numeroConteneur)}': l,
+  };
+  final rows = <_SuiviRow>[];
+  for (final d in _dossiers) {
+    // Conteneurs du dossier, puis ceux suivis dont le numéro a changé depuis :
+    // leur délai court toujours.
+    final numeros = <String, TransitContainer?>{};
+    for (final c in d.conteneurs) {
+      numeros.putIfAbsent(SuiviConteneur.normaliser(c.numero), () => c);
+    }
+    for (final s in _suiviConteneurs.where((s) => s.dossierId == d.id)) {
+      numeros.putIfAbsent(s.numero, () => null);
+    }
+    if (numeros.isEmpty) numeros[''] = null;
+    for (final MapEntry(key: numero, value: conteneur) in numeros.entries) {
+      final id = '${d.id}|$numero';
+      final saisi = suivis[id];
+      // Dossier clôturé : seulement un conteneur parti dans ce suivi.
+      if (d.estCloture && (saisi?.dateChargement ?? '').isEmpty) continue;
+      final ligne = numero.isEmpty ? null : lignes[id];
+      String ou(String? a, String? b) => (a ?? '').isEmpty ? b ?? '' : a!;
+      final camion = camions[_normalizePlate(ou(saisi?.plaque, ligne?.plaque))];
+      rows.add(
+        _SuiviRow(
+          dossier: d,
+          numero: numero,
+          conteneur: conteneur,
+          bl: bls[d.id] ?? SuiviDossier(dossierId: d.id),
+          // Le camion de la facture transitaire complète ce qui n'est pas saisi.
+          suivi: SuiviConteneur(
+            dossierId: d.id,
+            numero: numero,
+            dateChargement: saisi?.dateChargement ?? '',
+            dateRetour: saisi?.dateRetour ?? '',
+            plaque: ou(saisi?.plaque, ligne?.plaque),
+            chauffeur: ou(saisi?.chauffeur, camion?.chauffeur),
+            telephone: ou(
+              saisi?.telephone,
+              ou(ligne?.telephoneChauffeur, camion?.telephone),
+            ),
+            version: saisi?.version ?? 0,
+          ),
+          appels: appels[id] ?? const [],
+          departFacture: (ligne?.plaque ?? '').isEmpty ? '' : ligne!.dateDepart,
+          aujourdhui: aujourdhui,
+        ),
+      );
+    }
+  }
+  rows.sort((a, b) {
+    final byUrgence = a.urgence.compareTo(b.urgence);
+    if (byUrgence != 0) return byUrgence;
+    // À délai égal, le télex pas confirmé passe devant.
+    if (a.telexARelancer != b.telexARelancer) return a.telexARelancer ? -1 : 1;
+    return a.id.compareTo(b.id);
+  });
+  return rows;
+}
+
+// Alertes de la cloche : délais proches d'abord, puis les télex à confirmer.
+List<(String, IconData, Color)> _suiviNotifications() {
+  final rows = _buildSuivi(DateTime.now());
+  final telex = rows
+      .where((r) => r.telexARelancer)
+      .map((r) => r.dossier.id)
+      .toSet()
+      .length;
+  return [
+    for (final r in rows.where((r) => r.aAppeler))
+      (
+        'Détention ${r.numero} : ${r.etatDetention.$1} • appeler ${r.suivi.chauffeur} ${r.suivi.telephone}'
+            .trim(),
+        Icons.phone_in_talk_rounded,
+        r.etatDetention.$2.color,
+      ),
+    for (final r in rows.where((r) => r.portUrgent))
+      (
+        'Surestaries ${r.numero.isEmpty ? r.dossier.numBL : r.numero} : ${r.etatPort.$1}',
+        Icons.anchor_rounded,
+        r.etatPort.$2.color,
+      ),
+    if (telex > 0)
+      (
+        '$telex télex à confirmer',
+        Icons.mark_email_unread_rounded,
+        _suiviRouge,
+      ),
+  ];
+}
+
+enum _SuiviOnglet {
+  enCours('En cours', _gridAccent),
+  telex('Télex à confirmer', _suiviRouge),
+  port('Surestaries à surveiller', _suiviOrange),
+  appels('Chauffeurs à appeler', _suiviRouge),
+  rendus('Conteneurs rendus', _suiviVert);
+
+  final String label;
+  final Color color;
+  const _SuiviOnglet(this.label, this.color);
+
+  bool garde(_SuiviRow r) => switch (this) {
+    enCours => !r.estRendu,
+    telex => r.telexARelancer,
+    port => r.portUrgent,
+    appels => r.aAppeler,
+    rendus => r.estRendu,
+  };
+}
+
+class SuiviLogistiquePage extends StatefulWidget {
+  const SuiviLogistiquePage({super.key});
+
+  @override
+  State<SuiviLogistiquePage> createState() => _SuiviLogistiquePageState();
+}
+
+class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
+  _SuiviOnglet _onglet = _SuiviOnglet.enCours;
+  String _query = '';
+  String? _selectedId;
+
+  static ErpGridColumn<_SuiviRow> _etat(
+    String label,
+    (String, _Niveau) Function(_SuiviRow) etat,
+    int? Function(_SuiviRow) reste,
+  ) => ErpGridColumn(
+    label: label,
+    width: 185,
+    value: (r) => etat(r).$1,
+    sortValue: (r) => reste(r) ?? 100000,
+    builder: (r) {
+      final (text, niveau) = etat(r);
+      return niveau == _Niveau.neutre
+          ? Text(text, style: const TextStyle(color: _gridMuted))
+          : ErpStatusChip(text, niveau.color);
+    },
+  );
+
+  static final _columns = <ErpGridColumn<_SuiviRow>>[
+    ErpGridColumn(
+      label: 'Télex',
+      width: 165,
+      value: (r) => r.bl.telexConfirme ? 'Confirmé' : 'Non confirmé',
+      builder: (r) => ErpStatusChip(
+        r.bl.telexConfirme ? 'Confirmé' : 'Non confirmé',
+        r.bl.telexConfirme ? _suiviVert : _suiviRouge,
+      ),
+    ),
+    ErpGridColumn(
+      label: 'Dossier',
+      width: 150,
+      value: (r) => r.dossier.numDossier,
+    ),
+    ErpGridColumn(
+      label: 'Client',
+      width: 170,
+      value: (r) => r.dossier.client.nom,
+    ),
+    ErpGridColumn(label: 'BL', width: 140, value: (r) => r.dossier.numBL),
+    ErpGridColumn(
+      label: 'Conteneur',
+      width: 160,
+      value: (r) => r.numero.isEmpty
+          ? 'Numéro à saisir'
+          : r.conteneur == null
+          ? '${r.numero} (retiré du dossier)'
+          : r.numero,
+    ),
+    _etat('Surestaries', (r) => r.etatPort, (r) => r.restePort),
+    ErpGridColumn(
+      label: 'Limite port',
+      width: 115,
+      value: (r) => _frDate(r.limitePort),
+      sortValue: (r) => r.limitePort ?? DateTime(0),
+    ),
+    _etat('Détention', (r) => r.etatDetention, (r) => r.resteDetention),
+    ErpGridColumn(
+      label: 'À rendre avant le',
+      width: 145,
+      value: (r) => _frDate(r.limiteDetention),
+      sortValue: (r) => r.limiteDetention ?? DateTime(0),
+    ),
+    ErpGridColumn(
+      label: 'Chauffeur',
+      width: 150,
+      value: (r) => r.suivi.chauffeur,
+    ),
+    ErpGridColumn(
+      label: 'Téléphone',
+      width: 140,
+      value: (r) => r.suivi.telephone,
+    ),
+    ErpGridColumn(label: 'Camion', width: 120, value: (r) => r.suivi.plaque),
+    ErpGridColumn(
+      label: 'Dernier appel',
+      width: 260,
+      value: (r) => r.appels.isEmpty
+          ? ''
+          : '${r.appels.last.date} : ${r.appels.last.reponse}',
+    ),
+    ErpGridColumn(label: 'Compagnie', width: 140, value: (r) => r.bl.compagnie),
+    ErpGridColumn(
+      label: 'Arrivée bateau',
+      width: 130,
+      value: (r) => _frDate(r.arrivee),
+      sortValue: (r) => r.arrivee ?? DateTime(0),
+    ),
+    ErpGridColumn(
+      label: 'Chargé le',
+      width: 115,
+      value: (r) => _frDate(r.chargement),
+      sortValue: (r) => r.chargement ?? DateTime(0),
+    ),
+  ];
+
+  bool _correspond(_SuiviRow r) {
+    final query = _query.trim().toLowerCase();
+    return query.isEmpty ||
+        _columns.map((c) => c.value(r)).join(' ').toLowerCase().contains(query);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = _buildSuivi(DateTime.now()).where(_correspond).toList();
+    final rows = all.where(_onglet.garde).toList();
+    final selected = rows.where((r) => r.id == _selectedId).firstOrNull;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F6FB),
+      body: LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          padding: EdgeInsets.all(constraints.maxWidth >= 1000 ? 18 : 10),
+          children: [
+            _caisseCard(_toolbar(selected, rows)),
+            const SizedBox(height: 12),
+            _caisseCard(_onglets(all)),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: math.max(460, constraints.maxHeight - 250),
+              child: ErpGrid<_SuiviRow>(
+                key: const ValueKey('suivi-grid'),
+                columns: _columns,
+                rows: rows,
+                rowId: (r) => r.id,
+                filterable: true,
+                selected: selected,
+                onSelect: (r) => setState(() => _selectedId = r.id),
+                onOpen: _modifier,
+                emptyIcon: Icons.directions_boat_outlined,
+                emptyText: _onglet == _SuiviOnglet.enCours && _query.isEmpty
+                    ? 'Aucun conteneur en cours. Ils apparaissent ici dès la création du dossier.'
+                    : 'Aucun conteneur dans cette liste.',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _toolbar(_SuiviRow? selected, List<_SuiviRow> rows) => Wrap(
+    spacing: 8,
+    runSpacing: 10,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      _caisseHeader(
+        Icons.directions_boat_rounded,
+        'Suivi des conteneurs en cours',
+        selected == null
+            ? 'Les plus urgents en haut. Choisissez une ligne.'
+            : '${selected.dossier.numBL} • ${selected.numero} • ${selected.dossier.client.nom}',
+        const [_gridPrimary, _gridAccent],
+      ),
+      const SizedBox(width: 8),
+      if (selected != null && !selected.bl.telexConfirme)
+        ErpActionButton(
+          key: const ValueKey('suivi-telex'),
+          label: 'Télex confirmé',
+          icon: Icons.mark_email_read_rounded,
+          primary: true,
+          color: _suiviVert,
+          onPressed: () => _confirmerTelex(selected),
+        ),
+      ErpActionButton(
+        key: const ValueKey('suivi-modifier'),
+        label: 'Mettre à jour',
+        icon: Icons.edit_calendar_rounded,
+        primary: true,
+        onPressed: selected == null ? null : () => _modifier(selected),
+      ),
+      ErpActionButton(
+        key: const ValueKey('suivi-appel'),
+        label: 'Noter un appel',
+        icon: Icons.phone_in_talk_rounded,
+        onPressed: selected == null || selected.numero.isEmpty
+            ? null
+            : () => _noterAppel(selected),
+      ),
+      ErpActionButton(
+        label: 'Exporter',
+        icon: Icons.file_download_outlined,
+        onPressed: () => _exportGrid(
+          context,
+          baseName: 'suivi_logistique',
+          columns: _columns,
+          rows: rows,
+        ),
+      ),
+      SizedBox(
+        width: 260,
+        child: TextField(
+          key: const ValueKey('suivi-recherche'),
+          decoration: _inputDecoration(
+            'Rechercher',
+            icon: Icons.search_rounded,
+            hint: 'BL, conteneur, client…',
+          ),
+          onChanged: (v) => setState(() => _query = v),
+        ),
+      ),
+    ],
+  );
+
+  Widget _onglets(List<_SuiviRow> all) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final o in _SuiviOnglet.values)
+        ChoiceChip(
+          key: ValueKey('suivi-onglet-${o.name}'),
+          label: Text('${o.label} (${all.where(o.garde).length})'),
+          selected: _onglet == o,
+          showCheckmark: false,
+          selectedColor: o.color.withValues(alpha: 0.16),
+          side: BorderSide(color: _onglet == o ? o.color : _gridBorder),
+          labelStyle: TextStyle(
+            color: _onglet == o ? o.color : _gridText,
+            fontWeight: _onglet == o ? FontWeight.w700 : FontWeight.w500,
+          ),
+          onSelected: (_) => setState(() => _onglet = o),
+        ),
+    ],
+  );
+
+  Future<void> _confirmerTelex(_SuiviRow r) async {
+    final saved = await _persist(
+      context,
+      () async => _remplacerSuiviDossier(
+        await erpBackend.saveSuiviDossier(r.bl, telexConfirme: true),
+      ),
+    );
+    if (saved && mounted) setState(() {});
+  }
+
+  Future<void> _modifier(_SuiviRow r) async {
+    setState(() => _selectedId = r.id);
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _SuiviDialog(row: r),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _noterAppel(_SuiviRow r) async {
+    final reponse = await showDialog<String>(
+      context: context,
+      builder: (_) => _AppelDialog(row: r),
+    );
+    if (reponse == null || !mounted) return;
+    final saved = await _persist(
+      context,
+      () async => _suiviAppels.add(
+        await erpBackend.noterAppel(r.dossier.id, r.numero, reponse),
+      ),
+    );
+    if (saved && mounted) setState(() {});
+  }
+}
+
+void _remplacerSuiviDossier(SuiviDossier s) => _suiviDossiers
+  ..removeWhere((e) => e.dossierId == s.dossierId)
+  ..add(s);
+
+void _remplacerSuiviConteneur(SuiviConteneur s) => _suiviConteneurs
+  ..removeWhere((e) => e.dossierId == s.dossierId && e.numero == s.numero)
+  ..add(s);
+
+class _AppelDialog extends StatefulWidget {
+  final _SuiviRow row;
+
+  const _AppelDialog({required this.row});
+
+  @override
+  State<_AppelDialog> createState() => _AppelDialogState();
+}
+
+class _AppelDialogState extends State<_AppelDialog> {
+  final _reponse = TextEditingController();
+
+  @override
+  void dispose() {
+    _reponse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.row.suivi;
+    return AlertDialog(
+      title: const Text('Appel au chauffeur'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                s.telephone.isEmpty ? 'Téléphone à saisir' : s.telephone,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                [
+                  s.chauffeur,
+                  s.plaque,
+                  widget.row.numero,
+                ].where((t) => t.isNotEmpty).join(' • '),
+                style: const TextStyle(color: _gridMuted),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const ValueKey('suivi-appel-reponse'),
+                controller: _reponse,
+                autofocus: true,
+                maxLines: 3,
+                maxLength: 1000,
+                decoration: _inputDecoration('Réponse du chauffeur *'),
+                onChanged: (_) => setState(() {}),
+              ),
+              for (final a in widget.row.appels.reversed.take(5))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    '${a.date} • ${a.auteur} : ${a.reponse}',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          key: const ValueKey('suivi-appel-save'),
+          onPressed: _reponse.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, _reponse.text.trim()),
+          child: const Text('Enregistrer'),
+        ),
+      ],
+    );
+  }
+}
+
+// Mise à jour d'une ligne : le BL (télex, port), puis le conteneur (camion).
+class _SuiviDialog extends StatefulWidget {
+  final _SuiviRow row;
+
+  const _SuiviDialog({required this.row});
+
+  @override
+  State<_SuiviDialog> createState() => _SuiviDialogState();
+}
+
+class _SuiviDialogState extends State<_SuiviDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late SuiviDossier _bl = widget.row.bl;
+  late final _compagnie = TextEditingController(text: _bl.compagnie);
+  late final _franchise = TextEditingController(
+    text: _bl.joursFranchise?.toString() ?? '',
+  );
+  late final _observations = TextEditingController(text: _bl.observations);
+  late final _plaque = TextEditingController(text: widget.row.suivi.plaque);
+  late final _chauffeur = TextEditingController(
+    text: widget.row.suivi.chauffeur,
+  );
+  late final _telephone = TextEditingController(
+    text: widget.row.suivi.telephone,
+  );
+  late bool _telex = _bl.telexConfirme;
+  late DateTime? _arrivee = widget.row.arrivee;
+  late DateTime? _chargement = widget.row.chargement;
+  late DateTime? _retour = widget.row.retour;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    for (final c in [
+      _compagnie,
+      _franchise,
+      _observations,
+      _plaque,
+      _chauffeur,
+      _telephone,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget _champ(
+    String key,
+    String label,
+    TextEditingController controller, {
+    double width = 260,
+    String? Function(String?)? validator,
+    ValueChanged<String>? onChanged,
+  }) => SizedBox(
+    width: width,
+    child: TextFormField(
+      key: ValueKey(key),
+      controller: controller,
+      decoration: _inputDecoration(label),
+      validator: validator,
+      onChanged: onChanged,
+    ),
+  );
+
+  Widget _date(
+    String key,
+    String label,
+    DateTime? value,
+    ValueChanged<DateTime?> onChanged,
+  ) => SizedBox(
+    key: ValueKey(key),
+    width: 260,
+    child: _FormDateField(
+      label: label,
+      value: value,
+      onChanged: (d) => setState(() => onChanged(d)),
+    ),
+  );
+
+  // Camion déjà enregistré : son chauffeur et son téléphone sont repris.
+  void _reprendreCamion(String plaque) {
+    final key = _normalizePlate(plaque);
+    if (key.isEmpty) return;
+    for (final p in _prestataires) {
+      for (final v in p.vehicules) {
+        if (_normalizePlate(v.plaque) != key) continue;
+        _chauffeur.text = v.chauffeur;
+        _telephone.text = v.telephone;
+        return;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final r = widget.row;
+    final limite = _chargement == null
+        ? ''
+        : 'À rendre avant le ${_frDate(_plusJours(_chargement!, joursDetention))}.';
+    return Dialog(
+      insetPadding: const EdgeInsets.all(14),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: SizedBox(
+        width: math.min(screen.width - 28, 640),
+        height: math.min(screen.height - 28, 760),
+        child: Column(
+          children: [
+            _dialogHeader(
+              icon: Icons.directions_boat_rounded,
+              title: r.numero.isEmpty
+                  ? 'BL ${r.dossier.numBL}'
+                  : 'Conteneur ${r.numero}',
+              subtitle:
+                  '${r.dossier.numDossier} • BL ${r.dossier.numBL} • ${r.dossier.client.nom}',
+              onClose: () => Navigator.pop(context),
+            ),
+            Expanded(
+              child: Container(
+                color: const Color(0xFFF4F6FB),
+                child: Form(
+                  key: _formKey,
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      _dialogSection(
+                        icon: Icons.anchor_rounded,
+                        title: 'BL : télex et surestaries',
+                        child: Wrap(
+                          spacing: 14,
+                          runSpacing: 14,
+                          children: [
+                            SwitchListTile(
+                              key: const ValueKey('suivi-telex-switch'),
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Télex confirmé'),
+                              subtitle: _bl.telexConfirme
+                                  ? Text(
+                                      'Le ${_bl.telexLe} par ${_bl.telexPar}',
+                                    )
+                                  : null,
+                              value: _telex,
+                              onChanged: (v) => setState(() => _telex = v),
+                            ),
+                            _champ(
+                              'suivi-compagnie',
+                              'Compagnie maritime',
+                              _compagnie,
+                            ),
+                            _champ(
+                              'suivi-franchise',
+                              'Jours gratuits au port',
+                              _franchise,
+                              validator: (v) {
+                                final t = (v ?? '').trim();
+                                final n = int.tryParse(t);
+                                return t.isEmpty ||
+                                        (n != null && n >= 0 && n <= 365)
+                                    ? null
+                                    : 'Nombre de jours invalide';
+                              },
+                            ),
+                            _date(
+                              'suivi-arrivee',
+                              'Arrivée du bateau',
+                              _arrivee,
+                              (d) => _arrivee = d,
+                            ),
+                            _champ(
+                              'suivi-observations',
+                              'Observations',
+                              _observations,
+                              width: 540,
+                            ),
+                            const Text(
+                              'Ces informations valent pour tous les conteneurs du BL.',
+                              style: TextStyle(color: _gridMuted, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (r.numero.isEmpty)
+                        const Text(
+                          'Saisissez le numéro du conteneur dans le dossier pour suivre son chargement et sa détention.',
+                          style: TextStyle(color: _suiviOrange),
+                        )
+                      else
+                        _dialogSection(
+                          icon: Icons.local_shipping_rounded,
+                          title: 'Conteneur : chargement et retour',
+                          child: Wrap(
+                            spacing: 14,
+                            runSpacing: 14,
+                            children: [
+                              _date(
+                                'suivi-chargement',
+                                'Camion chargé le',
+                                _chargement,
+                                (d) => _chargement = d,
+                              ),
+                              _date(
+                                'suivi-retour',
+                                'Conteneur vide rendu le',
+                                _retour,
+                                (d) => _retour = d,
+                              ),
+                              _champ(
+                                'suivi-plaque',
+                                'Camion (plaque)',
+                                _plaque,
+                                onChanged: _reprendreCamion,
+                              ),
+                              _champ(
+                                'suivi-chauffeur',
+                                'Chauffeur',
+                                _chauffeur,
+                              ),
+                              _champ(
+                                'suivi-telephone',
+                                'Téléphone du chauffeur',
+                                _telephone,
+                              ),
+                              if (limite.isNotEmpty)
+                                SizedBox(
+                                  width: 540,
+                                  child: Text(
+                                    '$limite ($joursDetention jours après le chargement)',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            _dialogFooter(
+              onCancel: () => Navigator.pop(context),
+              onValidate: _saving ? null : _enregistrer,
+              validateLabel: 'Enregistrer',
+              validateKey: const ValueKey('suivi-save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _erreurDates() {
+    final now = DateTime.now();
+    bool futur(DateTime? d) => d != null && _joursEntre(now, d) > 0;
+    if (futur(_chargement) || futur(_retour)) {
+      return 'La date de chargement ou de retour ne peut pas être dans le futur.';
+    }
+    if (_retour != null && _chargement == null) {
+      return 'Saisissez d’abord la date de chargement du camion.';
+    }
+    if (_retour != null && _joursEntre(_chargement!, _retour!) < 0) {
+      return 'Le retour du conteneur ne peut pas être avant son chargement.';
+    }
+    return null;
+  }
+
+  Future<void> _enregistrer() async {
+    if (!_formKey.currentState!.validate()) return;
+    final erreur = _erreurDates();
+    if (erreur != null) {
+      await _showInfoAlert(context, title: 'Dates à vérifier', message: erreur);
+      return;
+    }
+    final r = widget.row;
+    final arrivee = _frDate(_arrivee);
+    final bl = SuiviDossier(
+      dossierId: r.dossier.id,
+      compagnie: _compagnie.text.trim(),
+      telexLe: _bl.telexLe,
+      telexPar: _bl.telexPar,
+      // La date du dossier n'est pas recopiée : elle suit ses corrections.
+      dateArrivee: arrivee == r.dossier.dateArriveeBateau ? '' : arrivee,
+      joursFranchise: int.tryParse(_franchise.text.trim()),
+      observations: _observations.text.trim(),
+      version: _bl.version,
+    );
+    final blModifie =
+        _telex != _bl.telexConfirme ||
+        bl.compagnie != _bl.compagnie ||
+        bl.dateArrivee != _bl.dateArrivee ||
+        bl.joursFranchise != _bl.joursFranchise ||
+        bl.observations != _bl.observations;
+    final conteneur = SuiviConteneur(
+      dossierId: r.dossier.id,
+      numero: r.numero,
+      dateChargement: _frDate(_chargement),
+      dateRetour: _frDate(_retour),
+      plaque: _plaque.text.trim(),
+      chauffeur: _chauffeur.text.trim(),
+      telephone: _telephone.text.trim(),
+      version: r.suivi.version,
+    );
+    final conteneurModifie =
+        r.numero.isNotEmpty &&
+        (conteneur.dateChargement != _frDate(r.chargement) ||
+            conteneur.dateRetour != r.suivi.dateRetour ||
+            conteneur.plaque != r.suivi.plaque ||
+            conteneur.chauffeur != r.suivi.chauffeur ||
+            conteneur.telephone != r.suivi.telephone);
+    setState(() => _saving = true);
+    final saved = await _persist(context, () async {
+      if (blModifie) {
+        // Gardé ici aussi : si la suite échoue, un nouvel essai repart de là.
+        _bl = await erpBackend.saveSuiviDossier(bl, telexConfirme: _telex);
+        _remplacerSuiviDossier(_bl);
+      }
+      if (conteneurModifie) {
+        _remplacerSuiviConteneur(
+          await erpBackend.saveSuiviConteneur(conteneur),
+        );
+      }
+    });
+    if (!mounted) return;
+    if (saved) {
+      Navigator.pop(context);
+    } else {
+      setState(() => _saving = false);
+    }
+  }
+}

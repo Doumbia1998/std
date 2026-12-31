@@ -812,3 +812,34 @@ CaisseParametres caisseParametresFromJson(Map<String, dynamic>? json) =>
       principale: _str(json?['principale']),
       depenses: _str(json?['depenses']),
     );
+
+SuiviDossier suiviDossierFromJson(Map<String, dynamic> json) => SuiviDossier(
+  dossierId: json['dossierId'] as String,
+  compagnie: _str(json['compagnie']),
+  telexLe: _str(json['telexLe']),
+  telexPar: _str(json['telexPar']),
+  dateArrivee: _str(json['dateArrivee']),
+  joursFranchise: (json['joursFranchise'] as num?)?.toInt(),
+  observations: _str(json['observations']),
+  version: (json['version'] as num?)?.toInt() ?? 0,
+);
+
+SuiviConteneur suiviConteneurFromJson(Map<String, dynamic> json) =>
+    SuiviConteneur(
+      dossierId: json['dossierId'] as String,
+      numero: _str(json['numero']),
+      dateChargement: _str(json['dateChargement']),
+      dateRetour: _str(json['dateRetour']),
+      plaque: _str(json['plaque']),
+      chauffeur: _str(json['chauffeur']),
+      telephone: _str(json['telephone']),
+      version: (json['version'] as num?)?.toInt() ?? 0,
+    );
+
+SuiviAppel suiviAppelFromJson(Map<String, dynamic> json) => SuiviAppel(
+  dossierId: json['dossierId'] as String,
+  numero: _str(json['numero']),
+  reponse: _str(json['reponse']),
+  auteur: _str(json['auteur']),
+  date: _str(json['date']),
+);

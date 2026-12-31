@@ -93,7 +93,7 @@ test('login rejects wrong credentials and protects data routes', async () => {
   });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.utilisateur.role, 'Administrateur');
-  assert.equal(ok.body.utilisateur.modules.length, 14);
+  assert.equal(ok.body.utilisateur.modules.length, 15);
   token = ok.body.jeton;
 });
 
@@ -1161,6 +1161,82 @@ test('the cash desks collect invoices, pay vouchers, transfer and close the day'
   assert.ok(cp.body.some((l) => l.piece === 'APPRO' && l.compte === '571002' && l.debit === 50000));
   assert.ok(cp.body.some((l) => l.compte === '571001' && l.debit === 300000));
   assert.ok(!cp.body.some((l) => l.compte === '571001' && l.debit === 200000));
+});
+
+test('containers are tracked: telex, free days, detention and driver calls', async () => {
+  const id = 'suivi-1';
+  const factures = Object.fromEntries(
+    [['client', 'FC'], ['provider', 'FP'], ['forwarder', 'FT'], ['carrier', 'FTR']].map(([k, p]) => [
+      k,
+      { ...emptyInvoice(id, k, p), reference: `${p}-SUIVI` },
+    ]),
+  );
+  const body = dossierBody({
+    numDossier: 'SUIVI-1',
+    factures,
+    conteneurs: [{ numero: 'msku 7654321', type: '40 pieds', marchandise: 'Riz' }],
+  });
+  const created = await call('PUT', `/dossiers/${id}`, body);
+  assert.equal(created.status, 200);
+
+  // Télex : la date et le nom de la première confirmation sont gardés.
+  const suivi = { compagnie: 'MSC', dateArrivee: '01/12/2026', joursFranchise: 10, observations: '' };
+  let saved = await call('PUT', `/suivi/${id}`, { ...suivi, version: 0 });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.telexLe, '');
+  assert.equal((await call('PUT', `/suivi/${id}`, { ...suivi, version: 0 })).status, 409);
+  saved = await call('PUT', `/suivi/${id}`, { ...suivi, telexConfirme: true, version: 1 });
+  assert.equal(saved.body.telexPar, 'Administrateur');
+  assert.match(saved.body.telexLe, /^\d{2}\/\d{2}\/\d{4}$/);
+  assert.equal(saved.body.joursFranchise, 10);
+  saved = await call('PUT', `/suivi/${id}`, { ...suivi, joursFranchise: null, version: 2 });
+  assert.equal(saved.body.telexLe, '');
+  assert.equal(saved.body.joursFranchise, null);
+
+  // Détention : dates cohérentes, conteneur du dossier.
+  const route = `/suivi/${id}/conteneurs/${encodeURIComponent('MSKU7654321')}`;
+  const camion = { plaque: 'ab 1', chauffeur: 'Issa', telephone: '77', version: 0 };
+  assert.equal((await call('PUT', `/suivi/${id}/conteneurs/INCONNU`, camion)).status, 404);
+  assert.equal((await call('PUT', '/suivi/absent/conteneurs/X', camion)).status, 404);
+  for (const dates of [
+    { dateRetour: '02/01/2025' },
+    { dateChargement: '05/01/2025', dateRetour: '04/01/2025' },
+    { dateChargement: '05/01/2099' },
+  ]) {
+    assert.equal((await call('PUT', route, { ...camion, ...dates })).status, 400);
+  }
+  const charge = await call('PUT', route, { ...camion, dateChargement: '05/01/2025' });
+  assert.equal(charge.status, 200);
+  assert.equal(charge.body.numero, 'MSKU7654321');
+  assert.equal(charge.body.plaque, 'AB 1');
+  assert.equal((await call('POST', `${route}/appels`, { reponse: ' ' })).status, 400);
+  assert.equal((await call('POST', `${route}/appels`, { reponse: 'Rend demain' })).body.auteur, 'Administrateur');
+
+  // Le suivi reste quand le dossier est enregistré avec un numéro corrigé.
+  const corrige = await call('PUT', `/dossiers/${id}`, {
+    ...body,
+    version: created.body.version,
+    conteneurs: [{ numero: 'MSKU0000001', type: '40 pieds', marchandise: 'Riz' }],
+  });
+  assert.equal(corrige.status, 200);
+  const rendu = await call('PUT', route, {
+    ...camion, dateChargement: '05/01/2025', dateRetour: '20/01/2025', version: 1,
+  });
+  assert.equal(rendu.body.dateRetour, '20/01/2025');
+  const donnees = (await call('GET', '/donnees')).body.suivi;
+  assert.equal(donnees.conteneurs.length, 1);
+  assert.equal(donnees.appels[0].reponse, 'Rend demain');
+
+  // Sans l'accès au module, pas de saisie.
+  await call('PUT', '/utilisateurs/sans-suivi', {
+    nom: 'Sans suivi', identifiant: 'sanssuivi', motDePasse: 'motdepasse-1', role: 'Gestionnaire', modules: ['Dossier'],
+  });
+  const autre = await call('POST', '/auth/connexion', { identifiant: 'sanssuivi', motDePasse: 'motdepasse-1' });
+  assert.equal(autre.status, 200);
+  assert.equal((await call('PUT', `/suivi/${id}`, { version: 3 }, autre.body.jeton)).status, 403);
+
+  assert.equal((await call('DELETE', `/dossiers/${id}`)).status, 204);
+  assert.equal((await call('GET', '/donnees')).body.suivi.dossiers.length, 0);
 });
 
 test('the administrator deletes test data one item at a time', async () => {
