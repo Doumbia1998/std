@@ -626,12 +626,7 @@ class _FactureTransitairePageState extends State<FactureTransitairePage> {
                 label: 'Imprimer',
                 icon: Icons.print_outlined,
                 onPressed: hasSelection
-                    ? () => _printFactureTransitaire(
-                        selected,
-                        transitaire: _partnerName(selected.transitaireId),
-                        dossierNumber: _dossierNumber,
-                        partnerName: _partnerName,
-                      )
+                    ? () => _printFactureTransitaire(selected)
                     : null,
               ),
             ],
@@ -2014,136 +2009,20 @@ class _NewTruckDialogState extends State<_NewTruckDialog> {
   );
 }
 
-Future<void> _printFactureTransitaire(
-  FactureTransitaire f, {
-  required String transitaire,
-  required String Function(String) dossierNumber,
-  required String Function(String) partnerName,
-}) async {
-  final logo = await _loadPdfLogo();
-  final doc = pw.Document(
-    title: 'Facture ${f.reference}',
-    author: 'Sylla Transit & Transport',
-  );
-  doc.addPage(
-    pw.MultiPage(
-      pageFormat: PdfPageFormat.a4.landscape,
-      margin: const pw.EdgeInsets.all(24),
-      header: (context) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 10),
-        child: pw.Row(
-          crossAxisAlignment: pw.CrossAxisAlignment.end,
-          children: [
-            if (logo != null) ...[
-              pw.Image(logo, height: 40),
-              pw.SizedBox(width: 10),
-            ],
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'STT',
-                  style: pw.TextStyle(
-                    color: _pdfPrimary,
-                    fontSize: 18,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.Text(
-                  'SYLLA TRANSIT & TRANSPORT',
-                  style: const pw.TextStyle(fontSize: 8),
-                ),
-                pw.Text(
-                  'Transitaire : $transitaire',
-                  style: const pw.TextStyle(fontSize: 9),
-                ),
-              ],
-            ),
-            pw.Spacer(),
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
-              children: [
-                pw.Text(
-                  'FACTURE TRANSITAIRE',
-                  style: pw.TextStyle(
-                    fontSize: 16,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.Text(
-                  'N° ${f.reference} du ${f.dateEmission}',
-                  style: const pw.TextStyle(fontSize: 9),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      footer: (context) => pw.Container(
-        alignment: pw.Alignment.centerRight,
-        child: pw.Text(
-          'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
-          style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
-        ),
-      ),
-      build: (context) => [
-        _pdfTable(
-          [
-            'BL',
-            'Dossier',
-            'Conteneur',
-            'Type',
-            'Marchandise',
-            'Départ',
-            'Transporteur',
-            'Véhicule',
-            'Transit',
-            'Surestaries',
-            'Vol./poids',
-            'Autres',
-            'Péage',
-            'Montant',
-          ],
-          [
-            for (final l in f.lignes)
-              [
-                l.bl,
-                dossierNumber(l.dossierId),
-                l.numeroConteneur,
-                l.typeConteneur,
-                l.marchandise,
-                l.dateDepart,
-                partnerName(l.transporteurId),
-                l.plaque,
-                formatCurrency(l.fraisTransit),
-                formatCurrency(l.surestariesMagasinage),
-                formatCurrency(l.volumePoids),
-                formatCurrency(l.autresFrais),
-                formatCurrency(l.fraisPeage),
-                formatCurrency(l.montant),
-              ],
-          ],
-          numericColumns: {8, 9, 10, 11, 12, 13},
-          fontSize: 7.5,
-        ),
-        pw.SizedBox(height: 12),
-        _pdfTotals([
-          ('Total frais', '${formatCurrency(f.totalFrais)} FCFA'),
-          if (f.totalAvances > 0)
-            ('Avance camion', '${formatCurrency(f.totalAvances)} FCFA'),
-          ('Total facture', '${formatCurrency(f.montant)} FCFA'),
-          ('Total payé', '${formatCurrency(f.totalRegle)} FCFA'),
-          ('Reliquat', '${formatCurrency(f.reliquat)} FCFA'),
-        ]),
-        if (f.observations.isNotEmpty) ...[
-          pw.SizedBox(height: 10),
-          pw.Text(
-            'Observations : ${f.observations}',
-            style: const pw.TextStyle(fontSize: 9),
-          ),
-        ],
-      ],
-    ),
+Future<void> _printFactureTransitaire(FactureTransitaire f) async {
+  final emetteur = _prestataires
+      .where((p) => p.id == f.transitaireId)
+      .firstOrNull;
+  // Le logo de l'application est celui de Sylla Transit Dakar : jamais sur la
+  // facture d'un autre transitaire.
+  final estSylla = _normalizeUniqueValue(
+    emetteur?.entreprise ?? '',
+  ).contains('sylla transit');
+  final doc = factureGroupeePdf(
+    f,
+    emetteur: emetteur,
+    client: (id) => _dossierById(id)?.client.nom ?? '',
+    logo: estSylla ? await _loadPdfLogo() : null,
   );
   await Printing.layoutPdf(
     name: 'Facture ${f.reference}',
