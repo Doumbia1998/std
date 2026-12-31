@@ -31,7 +31,7 @@ jobs:
           appel erp "https://erp.$DOMAINE/" | grep -i '<title>'
           appel erp "https://erp.$DOMAINE/main.dart.js" -o /tmp/main.dart.js
           grep -q "https://api.$DOMAINE" /tmp/main.dart.js
-          ! grep -q 'stt-ml' /tmp/main.dart.js
+          if grep -q 'stt-ml' /tmp/main.dart.js; then echo "Ancien projet trouvé" >&2; exit 1; fi
           appel api "https://api.$DOMAINE/ready"
           mdp=$(sudo sed -n 's/^ADMIN_INITIAL_PASSWORD=//p' deploy/.env)
           appel api -H "Origin: https://erp.$DOMAINE" -H 'Content-Type: application/json' \
