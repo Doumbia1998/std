@@ -1113,13 +1113,28 @@ double soldeCaisse(String caisse, Iterable<CaisseMouvement> mouvements) =>
 // Jours accordés après le chargement du camion pour rendre le conteneur vide.
 const joursDetention = 23;
 
-// Suivi d'un BL (un dossier) : télex et surestaries.
+// Ce qui permet de retirer la marchandise (mêmes codes que le serveur).
+enum DocumentBl {
+  telex('Télex'),
+  original('Original'),
+  waybill('Waybill');
+
+  final String label;
+  const DocumentBl(this.label);
+}
+
+// Suivi d'un BL (un dossier) : télex ou original, BAD et surestaries.
 class SuiviDossier {
   final String dossierId;
   final String compagnie;
-  // Date et auteur de la confirmation du télex ('' : pas encore confirmé).
+  final DocumentBl document;
+  // Date et auteur de la confirmation du télex, ou de la réception de tous les
+  // originaux ('' : pas encore).
   final String telexLe;
   final String telexPar;
+  final String declareeLe;
+  // Bon à délivrer.
+  final String badLe;
   // '' : la date d'arrivée du bateau est celle du dossier.
   final String dateArrivee;
   // Jours gratuits de la compagnie maritime (null : pas encore saisis).
@@ -1130,8 +1145,11 @@ class SuiviDossier {
   const SuiviDossier({
     required this.dossierId,
     this.compagnie = '',
+    this.document = DocumentBl.telex,
     this.telexLe = '',
     this.telexPar = '',
+    this.declareeLe = '',
+    this.badLe = '',
     this.dateArrivee = '',
     this.joursFranchise,
     this.observations = '',
@@ -1139,6 +1157,9 @@ class SuiviDossier {
   });
 
   bool get telexConfirme => telexLe.isNotEmpty;
+  // Un waybill n'attend rien, et le BAD prouve que les documents sont en règle.
+  bool get documentsOk =>
+      document == DocumentBl.waybill || telexConfirme || badLe.isNotEmpty;
 }
 
 // Suivi d'un conteneur : chargement du camion et retour du conteneur vide.

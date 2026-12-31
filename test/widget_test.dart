@@ -872,6 +872,31 @@ void main() {
       findsNWidgets(3),
     );
 
+    // Impression : au nom du client, retirer le client vide la facture.
+    await tester.tap(find.text('Imprimer'));
+    await tester.pumpAndSettle();
+    Finder resume(String t) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.textContaining(t),
+    );
+    expect(resume('236'), findsOneWidget);
+    expect(resume('Doit : '), findsOneWidget);
+    final chip = find.byType(FilterChip);
+    await tester.tap(chip.first);
+    await tester.pumpAndSettle();
+    expect(resume('Doit : '), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('facture-imprimer')))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(chip.first);
+    await tester.tap(find.byKey(const ValueKey('facture-regroupee-true')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+
     // Même camion, même date : un seul voyage, les BL des deux dossiers se suivent.
     await tester.ensureVisible(find.byTooltip('Transport'));
     await tester.tap(find.byTooltip('Transport'));
@@ -2538,12 +2563,13 @@ void main() {
     await tester.ensureVisible(find.byTooltip('Suivi logistique'));
     await tester.tap(find.byTooltip('Suivi logistique'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Conteneurs en cours').last);
+    await tester.tap(find.text('Suivi des dossiers').last);
     await tester.pumpAndSettle();
 
-    final grid = find.byKey(const ValueKey('suivi-grid'));
-    Finder dans(String text) =>
-        find.descendant(of: grid, matching: find.text(text));
+    Finder dans(String text) => find.descendant(
+      of: find.byWidgetPredicate((w) => w is ErpGrid),
+      matching: find.text(text),
+    );
     Future<void> toucher(Finder f) async {
       await tester.tap(f);
       await tester.pump(const Duration(milliseconds: 400));
@@ -2553,8 +2579,36 @@ void main() {
     Future<void> onglet(String nom) =>
         toucher(find.byKey(ValueKey('suivi-onglet-$nom')));
 
-    expect(find.text('En cours (3)'), findsOneWidget);
-    expect(find.text('Télex à confirmer (3)'), findsOneWidget);
+    // Une ligne par BL : bateau arrivé ou attendu. Le conteneur déjà sorti du
+    // port n'y est plus.
+    expect(find.text('Dossiers en cours (1)'), findsOneWidget);
+    expect(find.text('Dossiers en attente (1)'), findsOneWidget);
+    expect(find.text('Sans télex ou original (2)'), findsOneWidget);
+    expect(find.text('Conteneurs en cours (3)'), findsOneWidget);
+    for (final t in ['BL-port', 'Riz', '1X40', 'Pas de télex']) {
+      expect(dans(t), findsOneWidget);
+    }
+    // BL original avec BAD : la situation passe au vert.
+    await onglet('dossiersEnAttente');
+    await toucher(dans('BL-sansnumero'));
+    await toucher(find.byKey(const ValueKey('suivi-modifier')));
+    await toucher(find.byKey(const ValueKey('suivi-document-original')));
+    await tester.enterText(
+      find.byKey(const ValueKey('suivi-observations')),
+      'En attente des 2 autres originaux',
+    );
+    await toucher(find.byKey(const ValueKey('suivi-save')));
+    expect(dans('Originaux incomplets'), findsOneWidget);
+    expect(dans('En attente des 2 autres originaux'), findsOneWidget);
+    await toucher(find.byKey(const ValueKey('suivi-modifier')));
+    await toucher(find.byKey(const ValueKey('suivi-bad')));
+    await toucher(find.text('Choisir'));
+    await toucher(find.byKey(const ValueKey('suivi-save')));
+    expect(dans('BAD ${jour(0)}'), findsOneWidget);
+    expect(find.text('Sans télex ou original (1)'), findsOneWidget);
+    backend.suiviDossiers.removeWhere((s) => s.dossierId == 'sansnumero');
+
+    await onglet('enCours');
     expect(find.text('Surestaries à surveiller (1)'), findsOneWidget);
     expect(find.text('Chauffeurs à appeler (1)'), findsOneWidget);
     expect(dans('2 j restants'), findsOneWidget);
@@ -2572,7 +2626,7 @@ void main() {
     await toucher(find.byKey(const ValueKey('suivi-telex')));
     expect(backend.suiviDossiers.single.telexLe, jour(0));
     expect(backend.suiviDossiers.single.joursFranchise, 10);
-    expect(find.text('Télex à confirmer (2)'), findsOneWidget);
+    expect(find.text('Sans télex ou original (0)'), findsOneWidget);
 
     // Appel au chauffeur, puis retour du conteneur.
     await onglet('appels');

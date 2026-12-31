@@ -759,7 +759,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       ErpMenuItem('Dossiers', Icons.folder_copy_rounded),
     ]),
     ErpModule(_moduleSuivi, Icons.directions_boat_rounded, [
-      ErpMenuItem('Conteneurs en cours', Icons.directions_boat_rounded),
+      ErpMenuItem('Suivi des dossiers', Icons.directions_boat_rounded),
     ]),
     ErpModule('Transport', Icons.local_shipping_rounded, [
       ErpMenuItem('Voyages', Icons.route_rounded),
@@ -983,7 +983,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
           prestataires: _prestataires,
           journals: _journalCodes,
         );
-      case 'Conteneurs en cours':
+      case 'Suivi des dossiers':
         return const SuiviLogistiquePage();
       case 'Clients':
         return ClientsPage(clients: _clients, comptes: _planAccounts);

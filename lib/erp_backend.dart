@@ -603,7 +603,10 @@ class HttpErpBackend implements ErpBackend {
   }) async => suiviDossierFromJson(
     await _send('PUT', '/suivi/${_segment(suivi.dossierId)}', {
           'compagnie': suivi.compagnie,
+          'typeDocument': suivi.document.name,
           'telexConfirme': telexConfirme,
+          'declareeLe': suivi.declareeLe,
+          'badLe': suivi.badLe,
           'dateArrivee': suivi.dateArrivee,
           'joursFranchise': suivi.joursFranchise,
           'observations': suivi.observations,
@@ -1112,6 +1115,9 @@ class MemoryErpBackend implements ErpBackend {
     final saved = SuiviDossier(
       dossierId: suivi.dossierId,
       compagnie: suivi.compagnie,
+      document: suivi.document,
+      declareeLe: suivi.declareeLe,
+      badLe: suivi.badLe,
       telexLe: !telexConfirme
           ? ''
           : suivi.telexConfirme

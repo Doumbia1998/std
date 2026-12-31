@@ -49,7 +49,7 @@ void main() {
         for (var c = 0; c < (d % 4 == 0 ? 4 : 1); c++)
           ligne(d, d * 2 + c, d % 4 == 0 ? '20 pieds' : '40 pieds'),
     ];
-    expect(nombreTC(lignes.where((l) => l.dossierId == 'd4')), '4X20');
+    expect(nombreTC(['20 pieds', '20 pieds', '40 pieds HC']), '2X20 + 1X40');
     FactureTransitaire facture(List<FactureTransitaireLigne> l) =>
         FactureTransitaire(
           id: 'f',
@@ -58,7 +58,10 @@ void main() {
           dateEmission: '31/12/2026',
           lignes: l,
         );
-    pw.Document pdf(List<FactureTransitaireLigne> l) => factureGroupeePdf(
+    pw.Document pdf(
+      List<FactureTransitaireLigne> l, {
+      bool regroupee = false,
+    }) => factureGroupeePdf(
       facture(l),
       emetteur: Prestataire(
         id: 't',
@@ -72,7 +75,10 @@ void main() {
         services: 'Transit vers Mali - Toutes opérations en douane - Transport',
         adresse: 'Adresse de la fiche prestataire',
       ),
-      client: (id) => 'Client exemple ${id.substring(1)}',
+      // Quatre clients, trois BL chacun.
+      client: (id) => 'Client exemple ${(int.parse(id.substring(1)) + 2) ~/ 3}',
+      destinataire: 'Société exemple',
+      regroupee: regroupee,
       logo: pw.MemoryImage(File('assets/logo.png').readAsBytesSync()),
     );
     final doc = pdf(lignes);
@@ -82,6 +88,12 @@ void main() {
     await longue.save();
     expect(longue.document.pdfPageList.pages.length, 2);
     const sortie = String.fromEnvironment('PDF_EXEMPLE');
-    if (sortie.isNotEmpty) File(sortie).writeAsBytesSync(bytes);
+    final groupee = pdf(lignes, regroupee: true);
+    final bytesGroupee = await groupee.save();
+    expect(groupee.document.pdfPageList.pages.length, 1);
+    if (sortie.isNotEmpty) {
+      File(sortie).writeAsBytesSync(bytes);
+      File('$sortie-groupee.pdf').writeAsBytesSync(bytesGroupee);
+    }
   });
 }

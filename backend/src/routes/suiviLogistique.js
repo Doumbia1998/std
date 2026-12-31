@@ -5,6 +5,7 @@ const { requireModule } = require('../auth');
 const { text, integer, bool, frDateToSql, sqlDateToFr } = require('../format');
 
 const MODULE = 'Suivi logistique';
+const TYPES_DOCUMENT = ['telex', 'original', 'waybill'];
 const saisieSql = (column) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'DD/MM/YYYY HH24:MI')`;
 // Dates du jour à l'heure du Mali et du Sénégal (UTC).
@@ -14,8 +15,11 @@ const normaliser = (numero) => numero.toUpperCase().replace(/\s+/g, '');
 const dossierJson = (r) => ({
   dossierId: r.dossier_id,
   compagnie: r.compagnie,
+  typeDocument: r.type_document,
   telexLe: sqlDateToFr(r.telex_le),
   telexPar: r.telex_par,
+  declareeLe: sqlDateToFr(r.declaree_le),
+  badLe: sqlDateToFr(r.bad_le),
   dateArrivee: sqlDateToFr(r.date_arrivee),
   joursFranchise: r.jours_franchise,
   observations: r.observations,
@@ -73,7 +77,9 @@ async function verrouillerDossier(client, id) {
 
 async function saveDossier(client, id, b, user) {
   const version = versionDe(b);
-  const telex = bool(b, 'telexConfirme');
+  const typeDocument = text(b, 'typeDocument', { max: 20 }) || 'telex';
+  if (!TYPES_DOCUMENT.includes(typeDocument)) throw badRequest('Type de document inconnu.');
+  const telex = typeDocument !== 'waybill' && bool(b, 'telexConfirme');
   const franchise =
     b.joursFranchise === undefined || b.joursFranchise === null
       ? null
@@ -88,15 +94,18 @@ async function saveDossier(client, id, b, user) {
   );
   verifierVersion(existing, version);
   // La date et le nom de la première confirmation sont gardés.
-  const dejaConfirme = telex && existing?.telex_le;
+  const dejaConfirme =
+    telex && existing?.type_document === typeDocument && existing.telex_le;
   const { rows: [saved] } = await client.query(
     `INSERT INTO suivi_dossiers (dossier_id, compagnie, telex_le, telex_par, date_arrivee,
-       jours_franchise, observations, modifie_par)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       jours_franchise, observations, modifie_par, type_document, declaree_le, bad_le)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      ON CONFLICT (dossier_id) DO UPDATE SET
        compagnie = EXCLUDED.compagnie, telex_le = EXCLUDED.telex_le,
        telex_par = EXCLUDED.telex_par, date_arrivee = EXCLUDED.date_arrivee,
        jours_franchise = EXCLUDED.jours_franchise, observations = EXCLUDED.observations,
+       type_document = EXCLUDED.type_document, declaree_le = EXCLUDED.declaree_le,
+       bad_le = EXCLUDED.bad_le,
        modifie_par = EXCLUDED.modifie_par, version = suivi_dossiers.version + 1,
        modifie_le = now()
      RETURNING *`,
@@ -109,6 +118,9 @@ async function saveDossier(client, id, b, user) {
       franchise,
       text(b, 'observations', { max: 5000 }),
       user.nom,
+      typeDocument,
+      frDateToSql(b.declareeLe, 'declareeLe'),
+      frDateToSql(b.badLe, 'badLe'),
     ],
   );
   return dossierJson(saved);

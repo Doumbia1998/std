@@ -114,7 +114,41 @@ class _SuiviRow {
     );
   }
 
-  bool get telexARelancer => !bl.telexConfirme && !estRendu;
+  // Conteneur sorti du port : le télex n'est plus à relancer.
+  bool get telexARelancer => !bl.documentsOk && !estCharge;
+  bool get estArrive =>
+      arrivee != null && _joursEntre(aujourdhui, arrivee!) <= 0;
+
+  // Situation du BL, avec les mots du tableau de suivi de l'équipe.
+  (String, Color) get situation => bl.badLe.isNotEmpty
+      ? ('BAD ${bl.badLe}', _suiviVert)
+      : switch (bl.document) {
+          DocumentBl.waybill => ('Waybill', _suiviVert),
+          DocumentBl.telex =>
+            bl.telexConfirme
+                ? ('Télex OK', _suiviVert)
+                : ('Pas de télex', _suiviRouge),
+          DocumentBl.original =>
+            bl.telexConfirme
+                ? ('Original', _suiviVert)
+                : ('Originaux incomplets', _suiviRouge),
+        };
+  String get precisions => [
+    if (bl.declareeLe.isNotEmpty) 'Déclarée le ${bl.declareeLe}',
+    if (bl.observations.isNotEmpty) bl.observations,
+  ].join(' • ');
+
+  String get nature {
+    final natures = {
+      for (final c in dossier.conteneurs)
+        if (c.marchandise.trim().isNotEmpty) c.marchandise.trim(),
+    };
+    return natures.isEmpty ? dossier.typeMarchandise : natures.join(', ');
+  }
+
+  String get tc => dossier.conteneurs.isEmpty
+      ? '${dossier.nbConteneurs}'
+      : nombreTC(dossier.conteneurs.map((c) => c.type));
   bool get portUrgent =>
       const {_Niveau.rouge, _Niveau.orange}.contains(etatPort.$2);
   bool get aAppeler =>
@@ -205,14 +239,36 @@ List<_SuiviRow> _buildSuivi(DateTime aujourdhui) {
   return rows;
 }
 
+// Une ligne par BL qui a encore au moins un conteneur au port ou en mer, dans
+// l'ordre d'arrivée des bateaux.
+List<_SuiviRow> _suiviParBl(List<_SuiviRow> rows) {
+  final parDossier = <String, _SuiviRow>{};
+  for (final r in rows.where((r) => !r.estCharge)) {
+    parDossier.putIfAbsent(
+      r.dossier.id,
+      () => _SuiviRow(
+        dossier: r.dossier,
+        numero: '',
+        conteneur: null,
+        bl: r.bl,
+        suivi: SuiviConteneur(dossierId: r.dossier.id, numero: ''),
+        appels: const [],
+        departFacture: '',
+        aujourdhui: r.aujourdhui,
+      ),
+    );
+  }
+  final loin = DateTime(9999);
+  return parDossier.values.toList()..sort((a, b) {
+    final byArrivee = (a.arrivee ?? loin).compareTo(b.arrivee ?? loin);
+    return byArrivee != 0 ? byArrivee : a.id.compareTo(b.id);
+  });
+}
+
 // Alertes de la cloche : délais proches d'abord, puis les télex à confirmer.
 List<(String, IconData, Color)> _suiviNotifications() {
   final rows = _buildSuivi(DateTime.now());
-  final telex = rows
-      .where((r) => r.telexARelancer)
-      .map((r) => r.dossier.id)
-      .toSet()
-      .length;
+  final telex = _suiviParBl(rows).where((r) => r.telexARelancer).length;
   return [
     for (final r in rows.where((r) => r.aAppeler))
       (
@@ -229,7 +285,7 @@ List<(String, IconData, Color)> _suiviNotifications() {
       ),
     if (telex > 0)
       (
-        '$telex télex à confirmer',
+        '$telex BL sans télex ou original',
         Icons.mark_email_unread_rounded,
         _suiviRouge,
       ),
@@ -237,8 +293,10 @@ List<(String, IconData, Color)> _suiviNotifications() {
 }
 
 enum _SuiviOnglet {
-  enCours('En cours', _gridAccent),
-  telex('Télex à confirmer', _suiviRouge),
+  dossiersEnCours('Dossiers en cours', _gridAccent),
+  dossiersEnAttente('Dossiers en attente', _gridAccent),
+  telex('Sans télex ou original', _suiviRouge),
+  enCours('Conteneurs en cours', _gridAccent),
   port('Surestaries à surveiller', _suiviOrange),
   appels('Chauffeurs à appeler', _suiviRouge),
   rendus('Conteneurs rendus', _suiviVert);
@@ -247,7 +305,13 @@ enum _SuiviOnglet {
   final Color color;
   const _SuiviOnglet(this.label, this.color);
 
+  // Une ligne par BL, sinon une ligne par conteneur.
+  bool get parBl =>
+      const {dossiersEnCours, dossiersEnAttente, telex}.contains(this);
+
   bool garde(_SuiviRow r) => switch (this) {
+    dossiersEnCours => r.estArrive,
+    dossiersEnAttente => !r.estArrive,
     enCours => !r.estRendu,
     telex => r.telexARelancer,
     port => r.portUrgent,
@@ -264,7 +328,7 @@ class SuiviLogistiquePage extends StatefulWidget {
 }
 
 class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
-  _SuiviOnglet _onglet = _SuiviOnglet.enCours;
+  _SuiviOnglet _onglet = _SuiviOnglet.dossiersEnCours;
   String _query = '';
   String? _selectedId;
 
@@ -285,16 +349,65 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
     },
   );
 
-  static final _columns = <ErpGridColumn<_SuiviRow>>[
+  static final _situation = ErpGridColumn<_SuiviRow>(
+    label: 'Situation',
+    width: 190,
+    value: (r) => r.situation.$1,
+    builder: (r) => ErpStatusChip(r.situation.$1, r.situation.$2),
+  );
+  static final _arrivee = ErpGridColumn<_SuiviRow>(
+    label: 'Date arrivée',
+    width: 120,
+    value: (r) => _frDate(r.arrivee),
+    sortValue: (r) => r.arrivee ?? DateTime(0),
+  );
+
+  // Mêmes colonnes, dans le même ordre, que le tableau de suivi de l'équipe.
+  static final _columnsBl = <ErpGridColumn<_SuiviRow>>[
     ErpGridColumn(
-      label: 'Télex',
-      width: 165,
-      value: (r) => r.bl.telexConfirme ? 'Confirmé' : 'Non confirmé',
-      builder: (r) => ErpStatusChip(
-        r.bl.telexConfirme ? 'Confirmé' : 'Non confirmé',
-        r.bl.telexConfirme ? _suiviVert : _suiviRouge,
+      label: 'Date réception',
+      width: 130,
+      value: _reception,
+      sortValue: (r) => _parseFrDate(_reception(r)) ?? DateTime(0),
+    ),
+    ErpGridColumn(
+      label: 'BL',
+      width: 160,
+      value: (r) => r.dossier.numBL,
+      builder: (r) => Text(
+        r.dossier.numBL,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: FontWeight.w700,
+          color: r.telexARelancer ? _suiviRouge : _gridText,
+        ),
       ),
     ),
+    ErpGridColumn(
+      label: 'Client',
+      width: 190,
+      value: (r) => r.dossier.client.nom,
+    ),
+    ErpGridColumn(label: 'Nature', width: 220, value: (r) => r.nature),
+    ErpGridColumn(label: 'TC', width: 80, value: (r) => r.tc),
+    _arrivee,
+    _situation,
+    ErpGridColumn(label: 'Précisions', width: 280, value: (r) => r.precisions),
+    _etat('Surestaries', (r) => r.etatPort, (r) => r.restePort),
+    ErpGridColumn(label: 'Compagnie', width: 140, value: (r) => r.bl.compagnie),
+    ErpGridColumn(
+      label: 'Dossier',
+      width: 150,
+      value: (r) => r.dossier.numDossier,
+    ),
+  ];
+
+  static String _reception(_SuiviRow r) => r.dossier.dateCreation.isEmpty
+      ? r.dossier.dateDebut
+      : r.dossier.dateCreation;
+
+  static final _columnsConteneur = <ErpGridColumn<_SuiviRow>>[
+    _situation,
     ErpGridColumn(
       label: 'Dossier',
       width: 150,
@@ -348,12 +461,7 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
           : '${r.appels.last.date} : ${r.appels.last.reponse}',
     ),
     ErpGridColumn(label: 'Compagnie', width: 140, value: (r) => r.bl.compagnie),
-    ErpGridColumn(
-      label: 'Arrivée bateau',
-      width: 130,
-      value: (r) => _frDate(r.arrivee),
-      sortValue: (r) => r.arrivee ?? DateTime(0),
-    ),
+    _arrivee,
     ErpGridColumn(
       label: 'Chargé le',
       width: 115,
@@ -362,16 +470,25 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
     ),
   ];
 
+  List<ErpGridColumn<_SuiviRow>> get _columns =>
+      _onglet.parBl ? _columnsBl : _columnsConteneur;
+
   bool _correspond(_SuiviRow r) {
     final query = _query.trim().toLowerCase();
     return query.isEmpty ||
-        _columns.map((c) => c.value(r)).join(' ').toLowerCase().contains(query);
+        [
+          ..._columnsBl,
+          ..._columnsConteneur,
+        ].map((c) => c.value(r)).join(' ').toLowerCase().contains(query);
   }
 
   @override
   Widget build(BuildContext context) {
-    final all = _buildSuivi(DateTime.now()).where(_correspond).toList();
-    final rows = all.where(_onglet.garde).toList();
+    final conteneurs = _buildSuivi(DateTime.now()).where(_correspond).toList();
+    final bls = _suiviParBl(conteneurs);
+    List<_SuiviRow> lignes(_SuiviOnglet o) =>
+        (o.parBl ? bls : conteneurs).where(o.garde).toList();
+    final rows = lignes(_onglet);
     final selected = rows.where((r) => r.id == _selectedId).firstOrNull;
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6FB),
@@ -381,12 +498,15 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
           children: [
             _caisseCard(_toolbar(selected, rows)),
             const SizedBox(height: 12),
-            _caisseCard(_onglets(all)),
+            _caisseCard(_onglets((o) => lignes(o).length)),
             const SizedBox(height: 12),
             SizedBox(
               height: math.max(460, constraints.maxHeight - 250),
               child: ErpGrid<_SuiviRow>(
-                key: const ValueKey('suivi-grid'),
+                key: ValueKey(_onglet.parBl ? 'suivi-grid-bl' : 'suivi-grid'),
+                rowColor: (r) => _onglet.parBl && r.bl.badLe.isNotEmpty
+                    ? const Color(0xFFE2F0D9)
+                    : null,
                 columns: _columns,
                 rows: rows,
                 rowId: (r) => r.id,
@@ -395,8 +515,8 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
                 onSelect: (r) => setState(() => _selectedId = r.id),
                 onOpen: _modifier,
                 emptyIcon: Icons.directions_boat_outlined,
-                emptyText: _onglet == _SuiviOnglet.enCours && _query.isEmpty
-                    ? 'Aucun conteneur en cours. Ils apparaissent ici dès la création du dossier.'
+                emptyText: _onglet.parBl
+                    ? 'Aucun dossier dans cette liste.'
                     : 'Aucun conteneur dans cette liste.',
               ),
             ),
@@ -413,17 +533,23 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
     children: [
       _caisseHeader(
         Icons.directions_boat_rounded,
-        'Suivi des conteneurs en cours',
+        'Suivi des dossiers et des conteneurs',
         selected == null
-            ? 'Les plus urgents en haut. Choisissez une ligne.'
-            : '${selected.dossier.numBL} • ${selected.numero} • ${selected.dossier.client.nom}',
+            ? 'Choisissez une ligne pour la mettre à jour.'
+            : [
+                selected.dossier.numBL,
+                if (selected.numero.isNotEmpty) selected.numero,
+                selected.dossier.client.nom,
+              ].join(' • '),
         const [_gridPrimary, _gridAccent],
       ),
       const SizedBox(width: 8),
-      if (selected != null && !selected.bl.telexConfirme)
+      if (selected != null && selected.telexARelancer)
         ErpActionButton(
           key: const ValueKey('suivi-telex'),
-          label: 'Télex confirmé',
+          label: selected.bl.document == DocumentBl.original
+              ? 'Originaux reçus'
+              : 'Télex confirmé',
           icon: Icons.mark_email_read_rounded,
           primary: true,
           color: _suiviVert,
@@ -469,14 +595,14 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
     ],
   );
 
-  Widget _onglets(List<_SuiviRow> all) => Wrap(
+  Widget _onglets(int Function(_SuiviOnglet) nombre) => Wrap(
     spacing: 8,
     runSpacing: 8,
     children: [
       for (final o in _SuiviOnglet.values)
         ChoiceChip(
           key: ValueKey('suivi-onglet-${o.name}'),
-          label: Text('${o.label} (${all.where(o.garde).length})'),
+          label: Text('${o.label} (${nombre(o)})'),
           selected: _onglet == o,
           showCheckmark: false,
           selectedColor: o.color.withValues(alpha: 0.16),
@@ -491,6 +617,8 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
   );
 
   Future<void> _confirmerTelex(_SuiviRow r) async {
+    // « En attente des 2 autres originaux » : à relire avant de confirmer.
+    if (r.bl.observations.isNotEmpty) return _modifier(r);
     final saved = await _persist(
       context,
       () async => _remplacerSuiviDossier(
@@ -643,7 +771,10 @@ class _SuiviDialogState extends State<_SuiviDialog> {
   late final _telephone = TextEditingController(
     text: widget.row.suivi.telephone,
   );
+  late DocumentBl _document = _bl.document;
   late bool _telex = _bl.telexConfirme;
+  late DateTime? _declaree = _parseFrDate(_bl.declareeLe);
+  late DateTime? _bad = _parseFrDate(_bl.badLe);
   late DateTime? _arrivee = widget.row.arrivee;
   late DateTime? _chargement = widget.row.chargement;
   late DateTime? _retour = widget.row.retour;
@@ -746,23 +877,49 @@ class _SuiviDialogState extends State<_SuiviDialog> {
                     children: [
                       _dialogSection(
                         icon: Icons.anchor_rounded,
-                        title: 'BL : télex et surestaries',
+                        title: 'BL : situation et surestaries',
                         child: Wrap(
                           spacing: 14,
                           runSpacing: 14,
                           children: [
-                            SwitchListTile(
-                              key: const ValueKey('suivi-telex-switch'),
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('Télex confirmé'),
-                              subtitle: _bl.telexConfirme
-                                  ? Text(
-                                      'Le ${_bl.telexLe} par ${_bl.telexPar}',
-                                    )
-                                  : null,
-                              value: _telex,
-                              onChanged: (v) => setState(() => _telex = v),
+                            for (final d in DocumentBl.values)
+                              ChoiceChip(
+                                key: ValueKey('suivi-document-${d.name}'),
+                                label: Text(d.label),
+                                selected: _document == d,
+                                onSelected: (_) => setState(() {
+                                  _document = d;
+                                  // La confirmation ne vaut que pour son type.
+                                  _telex =
+                                      d == _bl.document && _bl.telexConfirme;
+                                }),
+                              ),
+                            if (_document != DocumentBl.waybill)
+                              SwitchListTile(
+                                key: const ValueKey('suivi-telex-switch'),
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  _document == DocumentBl.original
+                                      ? 'Tous les originaux reçus'
+                                      : 'Télex confirmé',
+                                ),
+                                subtitle:
+                                    _document == _bl.document &&
+                                        _bl.telexConfirme
+                                    ? Text(
+                                        'Le ${_bl.telexLe} par ${_bl.telexPar}',
+                                      )
+                                    : null,
+                                value: _telex,
+                                onChanged: (v) => setState(() => _telex = v),
+                              ),
+                            _date(
+                              'suivi-declaree',
+                              'Déclarée le',
+                              _declaree,
+                              (d) => _declaree = d,
                             ),
+                            _date('suivi-bad', 'BAD le', _bad, (d) => _bad = d),
                             _champ(
                               'suivi-compagnie',
                               'Compagnie maritime',
@@ -789,7 +946,7 @@ class _SuiviDialogState extends State<_SuiviDialog> {
                             ),
                             _champ(
                               'suivi-observations',
-                              'Observations',
+                              'Précisions (ex. en attente des 2 autres originaux)',
                               _observations,
                               width: 540,
                             ),
@@ -801,10 +958,17 @@ class _SuiviDialogState extends State<_SuiviDialog> {
                         ),
                       ),
                       if (r.numero.isEmpty)
-                        const Text(
-                          'Saisissez le numéro du conteneur dans le dossier pour suivre son chargement et sa détention.',
-                          style: TextStyle(color: _suiviOrange),
-                        )
+                        r.dossier.conteneurs.any(
+                              (c) => c.numero.trim().isNotEmpty,
+                            )
+                            ? const Text(
+                                'Le chargement et le retour se saisissent par conteneur, dans « Conteneurs en cours ».',
+                                style: TextStyle(color: _gridMuted),
+                              )
+                            : const Text(
+                                'Saisissez le numéro du conteneur dans le dossier pour suivre son chargement et sa détention.',
+                                style: TextStyle(color: _suiviOrange),
+                              )
                       else
                         _dialogSection(
                           icon: Icons.local_shipping_rounded,
@@ -898,8 +1062,11 @@ class _SuiviDialogState extends State<_SuiviDialog> {
     final bl = SuiviDossier(
       dossierId: r.dossier.id,
       compagnie: _compagnie.text.trim(),
-      telexLe: _bl.telexLe,
-      telexPar: _bl.telexPar,
+      document: _document,
+      declareeLe: _frDate(_declaree),
+      badLe: _frDate(_bad),
+      telexLe: _document == _bl.document ? _bl.telexLe : '',
+      telexPar: _document == _bl.document ? _bl.telexPar : '',
       // La date du dossier n'est pas recopiée : elle suit ses corrections.
       dateArrivee: arrivee == r.dossier.dateArriveeBateau ? '' : arrivee,
       joursFranchise: int.tryParse(_franchise.text.trim()),
@@ -908,6 +1075,9 @@ class _SuiviDialogState extends State<_SuiviDialog> {
     );
     final blModifie =
         _telex != _bl.telexConfirme ||
+        bl.document != _bl.document ||
+        bl.declareeLe != _bl.declareeLe ||
+        bl.badLe != _bl.badLe ||
         bl.compagnie != _bl.compagnie ||
         bl.dateArrivee != _bl.dateArrivee ||
         bl.joursFranchise != _bl.joursFranchise ||

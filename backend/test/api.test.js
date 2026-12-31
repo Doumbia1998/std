@@ -1193,6 +1193,19 @@ test('containers are tracked: telex, free days, detention and driver calls', asy
   assert.equal(saved.body.telexLe, '');
   assert.equal(saved.body.joursFranchise, null);
 
+  // BL original, déclaration et BAD ; un waybill n'attend pas de confirmation.
+  saved = await call('PUT', `/suivi/${id}`, {
+    ...suivi, typeDocument: 'original', telexConfirme: true, declareeLe: '10/11/2026', badLe: '28/12/2026', version: 3,
+  });
+  assert.equal(saved.body.typeDocument, 'original');
+  assert.notEqual(saved.body.telexLe, '');
+  assert.equal(saved.body.declareeLe, '10/11/2026');
+  assert.equal(saved.body.badLe, '28/12/2026');
+  saved = await call('PUT', `/suivi/${id}`, { ...suivi, typeDocument: 'waybill', telexConfirme: true, version: 4 });
+  assert.equal(saved.body.telexLe, '');
+  assert.equal(saved.body.badLe, '');
+  assert.equal((await call('PUT', `/suivi/${id}`, { ...suivi, typeDocument: 'fax', version: 5 })).status, 400);
+
   // Détention : dates cohérentes, conteneur du dossier.
   const route = `/suivi/${id}/conteneurs/${encodeURIComponent('MSKU7654321')}`;
   const camion = { plaque: 'ab 1', chauffeur: 'Issa', telephone: '77', version: 0 };

@@ -816,8 +816,12 @@ CaisseParametres caisseParametresFromJson(Map<String, dynamic>? json) =>
 SuiviDossier suiviDossierFromJson(Map<String, dynamic> json) => SuiviDossier(
   dossierId: json['dossierId'] as String,
   compagnie: _str(json['compagnie']),
+  document:
+      DocumentBl.values.asNameMap()[json['typeDocument']] ?? DocumentBl.telex,
   telexLe: _str(json['telexLe']),
   telexPar: _str(json['telexPar']),
+  declareeLe: _str(json['declareeLe']),
+  badLe: _str(json['badLe']),
   dateArrivee: _str(json['dateArrivee']),
   joursFranchise: (json['joursFranchise'] as num?)?.toInt(),
   observations: _str(json['observations']),

@@ -64,11 +64,10 @@ String nombreEnLettres(int n) {
 }
 
 // « 2X40 » : nombre et taille des conteneurs d'un même BL sur la facture.
-String nombreTC(Iterable<FactureTransitaireLigne> lignes) {
+String nombreTC(Iterable<String> types) {
   final tailles = <String, int>{};
-  for (final l in lignes) {
-    final taille =
-        RegExp(r'^\s*(\d+)').firstMatch(l.typeConteneur)?.group(1) ?? '';
+  for (final type in types) {
+    final taille = RegExp(r'^\s*(\d+)').firstMatch(type)?.group(1) ?? '';
     tailles[taille] = (tailles[taille] ?? 0) + 1;
   }
   return [
@@ -83,6 +82,10 @@ pw.Document factureGroupeePdf(
   required Prestataire? emetteur,
   required String Function(String dossierId) client,
   pw.ImageProvider? logo,
+  // Société à qui la facture est adressée.
+  String destinataire = '',
+  // Une ligne par client au lieu d'une ligne par conteneur.
+  bool regroupee = false,
 }) {
   final nom = (emetteur?.entreprise ?? '').toUpperCase();
   final doc = pw.Document(title: 'Facture ${f.reference}', author: nom);
@@ -120,49 +123,92 @@ pw.Document factureGroupeePdf(
     ),
   );
 
+  final titres = regroupee
+      ? const ['CLIENT', 'N° BL', 'NBRE TC']
+      : const ['CLIENT', 'N° BL', 'NBRE TC', 'N° CAMION', 'N° TC'];
+  final largeurs = regroupee
+      ? const [2.2, 4.0, 1.15]
+      : const [2.2, 1.55, 0.9, 1.25, 1.45];
+  pw.TableRow rangee(
+    List<pw.Widget> debut,
+    List<FactureTransitaireLigne> lignes, {
+    required bool fonce,
+    required bool filet,
+  }) => pw.TableRow(
+    verticalAlignment: pw.TableCellVerticalAlignment.middle,
+    decoration: pw.BoxDecoration(
+      color: fonce ? _clair : null,
+      border: filet
+          ? const pw.Border(
+              top: pw.BorderSide(color: PdfColors.grey500, width: 0.6),
+            )
+          : null,
+    ),
+    children: [
+      ...debut,
+      for (final (c, (_, _, valeur)) in colonnes.indexed)
+        cellule(
+          _montant(lignes.fold(0, (s, l) => s + valeur(l))),
+          droite: true,
+          gras: c == colonnes.length - 1,
+        ),
+    ],
+  );
+
   final rows = <pw.TableRow>[
     pw.TableRow(
       repeat: true,
       verticalAlignment: pw.TableCellVerticalAlignment.middle,
       decoration: const pw.BoxDecoration(color: _bleu),
       children: [
-        for (final t in ['CLIENT', 'N° BL', 'NBRE TC', 'N° CAMION', 'N° TC'])
-          cellule(t, gras: true, color: PdfColors.white),
+        for (final t in titres) cellule(t, gras: true, color: PdfColors.white),
         for (final (t, _, _) in colonnes)
           cellule(t, droite: true, gras: true, color: PdfColors.white),
       ],
     ),
   ];
-  for (final (g, lignes) in groupes.values.indexed) {
-    for (final (i, l) in lignes.indexed) {
-      // Répétés en gris : la ligne reste lisible après un saut de page.
-      final color = i == 0 ? PdfColors.black : PdfColors.grey500;
+  if (regroupee) {
+    final parClient = <String, List<FactureTransitaireLigne>>{};
+    for (final l in f.lignes) {
+      parClient.putIfAbsent(client(l.dossierId), () => []).add(l);
+    }
+    for (final (g, MapEntry(key: nomClient, value: lignes))
+        in parClient.entries.indexed) {
       rows.add(
-        pw.TableRow(
-          verticalAlignment: pw.TableCellVerticalAlignment.middle,
-          decoration: pw.BoxDecoration(
-            color: g.isOdd ? _clair : null,
-            border: i == 0
-                ? const pw.Border(
-                    top: pw.BorderSide(color: PdfColors.grey500, width: 0.6),
-                  )
-                : null,
-          ),
-          children: [
-            cellule(client(l.dossierId), gras: i == 0, color: color),
-            cellule(l.bl, color: color),
-            cellule(i == 0 ? nombreTC(lignes) : ''),
-            cellule(l.plaque),
-            cellule(l.numeroConteneur),
-            for (final (c, (_, _, valeur)) in colonnes.indexed)
-              cellule(
-                _montant(valeur(l)),
-                droite: true,
-                gras: c == colonnes.length - 1,
-              ),
+        rangee(
+          [
+            cellule(nomClient, gras: true),
+            cellule({for (final l in lignes) l.bl}.join(', ')),
+            cellule(nombreTC(lignes.map((l) => l.typeConteneur))),
           ],
+          lignes,
+          fonce: g.isOdd,
+          filet: true,
         ),
       );
+    }
+  } else {
+    for (final (g, lignes) in groupes.values.indexed) {
+      for (final (i, l) in lignes.indexed) {
+        // Répétés en gris : la ligne reste lisible après un saut de page.
+        final color = i == 0 ? PdfColors.black : PdfColors.grey500;
+        rows.add(
+          rangee(
+            [
+              cellule(client(l.dossierId), gras: i == 0, color: color),
+              cellule(l.bl, color: color),
+              cellule(
+                i == 0 ? nombreTC(lignes.map((l) => l.typeConteneur)) : '',
+              ),
+              cellule(l.plaque),
+              cellule(l.numeroConteneur),
+            ],
+            [l],
+            fonce: g.isOdd,
+            filet: i == 0,
+          ),
+        );
+      }
     }
   }
   rows.add(
@@ -176,8 +222,7 @@ pw.Document factureGroupeePdf(
         cellule('TOTAL', gras: true, color: _bleu),
         cellule(''),
         cellule('${f.lignes.length} TC', gras: true, color: _bleu),
-        cellule(''),
-        cellule(''),
+        for (var i = 3; i < titres.length; i++) cellule(''),
         for (final (_, _, valeur) in colonnes)
           cellule(
             _montant(f.lignes.fold(0, (s, l) => s + valeur(l))),
@@ -261,6 +306,17 @@ pw.Document factureGroupeePdf(
                     'Date : ${f.dateEmission}',
                     style: const pw.TextStyle(fontSize: 9.5),
                   ),
+                  if (destinataire.isNotEmpty)
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(top: 3),
+                      child: pw.Text(
+                        'Doit : $destinataire',
+                        style: pw.TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -269,10 +325,9 @@ pw.Document factureGroupeePdf(
         pw.SizedBox(height: 10),
         pw.Table(
           columnWidths: {
-            for (final (i, w) in const [2.2, 1.55, 0.9, 1.25, 1.45].indexed)
-              i: pw.FlexColumnWidth(w),
+            for (final (i, w) in largeurs.indexed) i: pw.FlexColumnWidth(w),
             for (final (i, (_, w, _)) in colonnes.indexed)
-              i + 5: pw.FlexColumnWidth(w),
+              i + titres.length: pw.FlexColumnWidth(w),
           },
           children: rows,
         ),

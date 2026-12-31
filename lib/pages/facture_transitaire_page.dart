@@ -626,7 +626,7 @@ class _FactureTransitairePageState extends State<FactureTransitairePage> {
                 label: 'Imprimer',
                 icon: Icons.print_outlined,
                 onPressed: hasSelection
-                    ? () => _printFactureTransitaire(selected)
+                    ? () => _imprimerFacture(context, selected)
                     : null,
               ),
             ],
@@ -2009,7 +2009,162 @@ class _NewTruckDialogState extends State<_NewTruckDialog> {
   );
 }
 
-Future<void> _printFactureTransitaire(FactureTransitaire f) async {
+Future<void> _imprimerFacture(BuildContext context, FactureTransitaire f) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _ImprimerFactureDialog(facture: f),
+    );
+
+// Choix des clients à imprimer, de la société facturée et de la présentation.
+// Ne change que le papier : la facture enregistrée reste la même.
+class _ImprimerFactureDialog extends StatefulWidget {
+  final FactureTransitaire facture;
+
+  const _ImprimerFactureDialog({required this.facture});
+
+  @override
+  State<_ImprimerFactureDialog> createState() => _ImprimerFactureDialogState();
+}
+
+class _ImprimerFactureDialogState extends State<_ImprimerFactureDialog> {
+  late final Map<String, Client> _clientsFacture = {
+    for (final c
+        in widget.facture.lignes
+            .map((l) => _dossierById(l.dossierId)?.client)
+            .nonNulls)
+      c.id: c,
+  };
+  late final Set<String> _choisis = {..._clientsFacture.keys};
+  Client? _societe;
+  bool _regroupee = false;
+
+  // Un seul client : la facture est à son nom, sauf autre choix.
+  Client? get _destinataire =>
+      _societe ??
+      (_choisis.length == 1 ? _clientsFacture[_choisis.single] : null);
+
+  bool get _tous => _choisis.length == _clientsFacture.length;
+
+  FactureTransitaire get _selection {
+    final f = widget.facture;
+    if (_tous) return f;
+    // Les règlements portent sur la facture entière : pas repris ici.
+    return FactureTransitaire(
+      id: f.id,
+      reference: f.reference,
+      transitaireId: f.transitaireId,
+      dateEmission: f.dateEmission,
+      observations: f.observations,
+      lignes: [
+        for (final l in f.lignes)
+          if (_choisis.contains(_dossierById(l.dossierId)?.client.id)) l,
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Imprimer la facture ${widget.facture.reference}'),
+    content: SizedBox(
+      width: 480,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Clients à mettre sur la facture'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (_clientsFacture.length > 1)
+                  ActionChip(
+                    label: Text(_tous ? 'Aucun' : 'Tous'),
+                    onPressed: () => setState(() {
+                      final vider = _tous;
+                      _choisis.clear();
+                      if (!vider) _choisis.addAll(_clientsFacture.keys);
+                    }),
+                  ),
+                for (final c in _clientsFacture.values)
+                  FilterChip(
+                    key: ValueKey('facture-client-${c.id}'),
+                    label: Text(c.nom),
+                    selected: _choisis.contains(c.id),
+                    onSelected: (oui) => setState(
+                      () => oui ? _choisis.add(c.id) : _choisis.remove(c.id),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            SearchableDropdownFormField<Client>(
+              key: const ValueKey('facture-destinataire'),
+              options: _clients,
+              value: _societe,
+              label: 'Société facturée (facultatif)',
+              emptyText: 'Aucun client',
+              required: false,
+              displayString: (c) => c.nom,
+              onChanged: (c) => setState(() => _societe = c),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (valeur, label) in const [
+                  (false, 'Détaillée : par conteneur'),
+                  (true, 'Regroupée : par client'),
+                ])
+                  ChoiceChip(
+                    key: ValueKey('facture-regroupee-$valeur'),
+                    label: Text(label),
+                    selected: _regroupee == valeur,
+                    onSelected: (_) => setState(() => _regroupee = valeur),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Total : ${_amountText(_selection.montant)}'
+              '${_destinataire == null ? '' : ' • Doit : ${_destinataire!.nom}'}',
+              key: const ValueKey('facture-resume'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(
+        key: const ValueKey('facture-imprimer'),
+        onPressed: _selection.lignes.isEmpty
+            ? null
+            : () {
+                Navigator.pop(context);
+                _printFactureTransitaire(
+                  _selection,
+                  destinataire: _destinataire?.nom ?? '',
+                  regroupee: _regroupee,
+                );
+              },
+        child: const Text('Imprimer'),
+      ),
+    ],
+  );
+}
+
+Future<void> _printFactureTransitaire(
+  FactureTransitaire f, {
+  required String destinataire,
+  required bool regroupee,
+}) async {
   final emetteur = _prestataires
       .where((p) => p.id == f.transitaireId)
       .firstOrNull;
@@ -2023,6 +2178,8 @@ Future<void> _printFactureTransitaire(FactureTransitaire f) async {
     emetteur: emetteur,
     client: (id) => _dossierById(id)?.client.nom ?? '',
     logo: estSylla ? await _loadPdfLogo() : null,
+    destinataire: destinataire,
+    regroupee: regroupee,
   );
   await Printing.layoutPdf(
     name: 'Facture ${f.reference}',

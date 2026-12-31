@@ -4,9 +4,16 @@
 CREATE TABLE suivi_dossiers (
   dossier_id TEXT PRIMARY KEY REFERENCES dossiers (id) ON DELETE CASCADE,
   compagnie TEXT NOT NULL DEFAULT '',
-  -- NULL : télex pas encore confirmé (rouge).
+  -- Ce qui permet de retirer la marchandise : télex, BL original ou waybill.
+  type_document TEXT NOT NULL DEFAULT 'telex'
+    CHECK (type_document IN ('telex', 'original', 'waybill')),
+  -- NULL : télex pas confirmé ou originaux incomplets (rouge). Un waybill
+  -- n'attend rien.
   telex_le DATE,
   telex_par TEXT NOT NULL DEFAULT '',
+  declaree_le DATE,
+  -- Bon à délivrer.
+  bad_le DATE,
   -- NULL : date d'arrivée du bateau saisie dans le dossier.
   date_arrivee DATE,
   -- Jours gratuits de la compagnie maritime avant les surestaries.
