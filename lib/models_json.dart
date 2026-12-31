@@ -805,6 +805,8 @@ CaisseMouvement caisseMouvementFromJson(Map<String, dynamic> json) =>
       bonId: _str(json['bonId']),
       caisse: _str(json['caisse']),
       provenance: _str(json['provenance']),
+      journalSource: _str(json['journalSource']),
+      caisseOrigine: _str(json['caisseSource']),
       receptionneLe: _str(json['receptionneLe']),
       receptionnePar: _str(json['receptionnePar']),
       imputeLe: _str(json['imputeLe']),

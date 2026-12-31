@@ -3,6 +3,7 @@ const { withTransaction } = require('../db');
 const { badRequest, conflict, notFound } = require('../errors');
 const { requireModule } = require('../auth');
 const { frDateToSql, sqlDateToFr, list, text, amount } = require('../format');
+const { ecrituresAlimentations } = require('../alimentationsCaisse');
 
 // Comptes par défaut (plan SYSCOHADA) quand un tiers n'a pas de compte propre.
 const COMPTES = {
@@ -516,6 +517,7 @@ async function buildEntries(client, du, au, categories) {
         ],
       });
     }
+    await ecrituresAlimentations(client, du, au, { push, ignored });
   }
 
   if (wanted.has('paie')) ignored.push('Salaires / Paie : aucune donnée de paie dans la gestion.');

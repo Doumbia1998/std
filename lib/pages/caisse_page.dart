@@ -1961,6 +1961,7 @@ class _ReleveCaissePageState extends State<ReleveCaissePage> {
           recu: m.recu,
           libelle: _libelleAlimentation(m),
           recette: e.recette,
+          depense: e.depense,
           solde: solde,
           order: order,
         );
@@ -2559,7 +2560,8 @@ Future<void> _printRecuCaisse(CaisseMouvement recu) async {
           _pdfInfoGrid([
             if (alimentation) ...[
               ('Caisse', _caisseLabel(recu.caisse)),
-              ('Provenance', recu.provenance),
+              ('Provenance', _provenance(recu)),
+              ('Libellé', recu.observations),
             ] else ...[
               ('Client', d?.client.nom ?? ''),
               ('Compte tiers', d?.client.compteComptable ?? ''),
@@ -2580,7 +2582,7 @@ Future<void> _printRecuCaisse(CaisseMouvement recu) async {
                 '${formatCurrency(math.max(0, d.soldeClient))} FCFA',
               ),
           ]),
-          if (recu.observations.isNotEmpty) ...[
+          if (recu.observations.isNotEmpty && !alimentation) ...[
             pw.SizedBox(height: 8),
             pw.Text(
               'Observations : ${recu.observations}',

@@ -1,8 +1,8 @@
 part of '../main.dart';
 
 // --- VISA DES BONS DE CAISSE : le responsable vise, la personne choisie valide,
-// puis la caisse paie. Et alimentation d'une caisse par la banque ou la
-// direction ---
+// puis la caisse paie. Et alimentation d'une caisse par virement de
+// fonds ---
 
 // Direction au sens strict : elle règle qui fait quoi.
 bool get _estDirection =>
@@ -452,111 +452,308 @@ class _VisaParametresDialogState extends State<_VisaParametresDialog> {
 
 // --- ALIMENTATION D'UNE CAISSE ---
 
-String _libelleAlimentation(CaisseMouvement m) => [
-  'Alimentation de la caisse',
-  m.provenance,
-  if (m.observations.isNotEmpty) m.observations,
-].join(' - ');
+String _provenance(CaisseMouvement m) =>
+    m.journalSource.isEmpty ? m.provenance : _journalLabel(m.journalSource);
+
+String _libelleAlimentation(CaisseMouvement m) =>
+    '${m.observations} - ${_provenance(m)} vers ${_caisseLabel(m.caisse).toLowerCase()}';
 
 Future<void> _alimenter(BuildContext context, String caisse) async {
-  final amount = TextEditingController();
-  final notes = TextEditingController();
-  var provenance = CaisseMouvement.provenances.first;
-  final cloturee = _clotureDuJour(caisse) != null;
-  final ok = await showDialog<bool>(
+  final choix = await showDialog<_Alimentation>(
     context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) {
-        final valid =
-            (_parseMontant(amount.text) ?? 0) > 0 &&
-            (provenance != 'Autre' || notes.text.trim().isNotEmpty);
-        return AlertDialog(
-          title: Text('Alimenter la ${_caisseLabel(caisse).toLowerCase()}'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Solde actuel : ${_amountText(soldeCaisse(caisse, _caisseMouvements))}',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('alimentation-montant'),
-                  controller: amount,
-                  keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() {}),
-                  decoration: _inputDecoration(
-                    'Montant *',
-                    icon: Icons.payments_outlined,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('alimentation-provenance'),
-                  initialValue: provenance,
-                  isExpanded: true,
-                  decoration: _inputDecoration(
-                    'D’où vient l’argent ? *',
-                    icon: Icons.account_balance_rounded,
-                  ),
-                  items: [
-                    for (final p in CaisseMouvement.provenances)
-                      DropdownMenuItem(value: p, child: Text(p)),
-                  ],
-                  onChanged: (v) =>
-                      setState(() => provenance = v ?? provenance),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('alimentation-notes'),
-                  controller: notes,
-                  onChanged: (_) => setState(() {}),
-                  decoration: _inputDecoration(
-                    provenance == 'Autre' ? 'Précisez *' : 'Observations',
-                    icon: Icons.notes_rounded,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  cloturee
-                      ? 'La caisse est arrêtée pour aujourd’hui : cet argent sera le fond de caisse de demain.'
-                      : 'L’argent entre dans la caisse à la date d’aujourd’hui.',
-                  style: const TextStyle(color: _gridMuted, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              key: const ValueKey('alimentation-save'),
-              onPressed: valid ? () => Navigator.pop(context, true) : null,
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        );
-      },
-    ),
+    builder: (_) => _AlimentationDialog(caisse: caisse),
   );
-  if (ok != true || !context.mounted) return;
+  if (choix == null || !context.mounted) return;
   CaisseMouvement? saved;
   if (!await _persist(context, () async {
     saved = await erpBackend.alimenterCaisse(
-      caisse: caisse,
-      montant: _parseMontant(amount.text)!,
-      provenance: provenance,
-      observations: notes.text.trim(),
+      caisse: choix.caisse,
+      journalSource: choix.source,
+      montant: choix.montant,
+      libelle: choix.libelle,
+      date: choix.date,
     );
   })) {
     return;
   }
   _caisseMouvements.add(saved!);
+}
+
+typedef _Alimentation = ({
+  String caisse,
+  String source,
+  double montant,
+  String libelle,
+  String date,
+});
+
+// Virement de fonds : d'où sort l'argent, où il arrive, et les écritures que la
+// mise à jour de la comptabilité passera.
+class _AlimentationDialog extends StatefulWidget {
+  final String caisse;
+
+  const _AlimentationDialog({required this.caisse});
+
+  @override
+  State<_AlimentationDialog> createState() => _AlimentationDialogState();
+}
+
+class _AlimentationDialogState extends State<_AlimentationDialog> {
+  // Valeur du menu quand l'argent est remis par la Direction, sans journal.
+  static const _direction = '';
+
+  final _montant = TextEditingController();
+  final _libelle = TextEditingController(text: 'Virement de fonds');
+  late String _caisse = widget.caisse;
+  late String _source = _sourceParDefaut;
+  late DateTime _date = _dateParDefaut;
+
+  // Chaque caissière ne touche qu'à sa caisse.
+  static bool _permise(String caisse) =>
+      caisse == caissePrincipale ? !_isCaissierDepenses : !_isCaissierPrincipal;
+
+  List<String> get _destinations => [
+    for (final c in [caissePrincipale, caisseDepenses])
+      if (_permise(c)) c,
+  ];
+
+  String get _destination => _caisseParametres.journalDe(_caisse);
+
+  List<JournalCode> get _sources => [
+    for (final j in _caisses)
+      if (j.code != _destination &&
+          _permise(caissePrincipale) |
+              (j.code != _caisseParametres.principale) &&
+          _permise(caisseDepenses) | (j.code != _caisseParametres.depenses))
+        j,
+  ];
+
+  // La caisse des dépenses est d'abord alimentée par la caisse principale.
+  String get _sourceParDefaut {
+    final codes = _sources.map((j) => j.code);
+    return codes.contains(_caisseParametres.principale)
+        ? _caisseParametres.principale
+        : _sources
+                  .where((j) => j.type == 'Banque')
+                  .followedBy(_sources)
+                  .firstOrNull
+                  ?.code ??
+              _direction;
+  }
+
+  // Après l'arrêt du jour, l'argent est le fond de caisse du lendemain.
+  DateTime get _dateParDefaut {
+    final jour = DateUtils.dateOnly(DateTime.now());
+    return _clotureDuJour(_caisse) == null
+        ? jour
+        : DateUtils.addDaysToDate(jour, 1);
+  }
+
+  String? get _caisseSource =>
+      _source.isNotEmpty && _source == _caisseParametres.principale
+      ? caissePrincipale
+      : _source.isNotEmpty && _source == _caisseParametres.depenses
+      ? caisseDepenses
+      : null;
+
+  String _compte(String journal) =>
+      _journalCodes
+          .where((j) => j.code == journal)
+          .firstOrNull
+          ?.compteTresorerie ??
+      '';
+
+  String get _compteVirement {
+    final codes =
+        _planAccounts
+            .map((a) => a.code)
+            .where((c) => c.startsWith('585'))
+            .toList()
+          ..sort();
+    return codes.contains('58500000')
+        ? '58500000'
+        : codes.firstOrNull ?? '58500000';
+  }
+
+  String _journalEtCompte(JournalCode j) => j.compteTresorerie.isEmpty
+      ? '${j.code} - ${j.intitule}'
+      : '${j.code} - ${j.intitule} (${j.compteTresorerie})';
+
+  @override
+  void dispose() {
+    _montant.dispose();
+    _libelle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final montant = _parseMontant(_montant.text) ?? 0;
+    final caisseSource = _caisseSource;
+    final solde = caisseSource == null
+        ? null
+        : soldeCaisse(caisseSource, _caisseMouvements);
+    final manque = solde != null && montant > solde;
+    final sansJournal = _destination.isEmpty;
+    final sansCompte = [
+      if (_source.isNotEmpty) ...[_source, _destination],
+    ].where((j) => _compte(j).isEmpty).firstOrNull;
+    final valide =
+        montant > 0 &&
+        !manque &&
+        !sansJournal &&
+        sansCompte == null &&
+        _libelle.text.trim().isNotEmpty;
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.swap_horiz_rounded, color: _gridPrimary),
+          SizedBox(width: 8),
+          Flexible(child: Text('Alimenter la caisse (virement de fonds)')),
+        ],
+      ),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                key: ValueKey('alimentation-source-$_caisse'),
+                initialValue: _source,
+                isExpanded: true,
+                decoration: _inputDecoration(
+                  'Caisse ou banque SOURCE (d’où sort l’argent)',
+                ),
+                items: [
+                  for (final j in _sources)
+                    DropdownMenuItem(
+                      value: j.code,
+                      child: Text(
+                        _journalEtCompte(j),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  const DropdownMenuItem(
+                    value: _direction,
+                    child: Text('Remis par la Direction (sans journal)'),
+                  ),
+                ],
+                onChanged: (v) => setState(() => _source = v ?? _source),
+              ),
+              if (solde != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, left: 4),
+                  child: Text(
+                    'Solde disponible : ${_amountText(solde)}',
+                    style: TextStyle(
+                      color: manque ? _caisseRed : _gridMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('alimentation-destination'),
+                initialValue: _caisse,
+                isExpanded: true,
+                decoration: _inputDecoration(
+                  'Caisse DESTINATION (où arrive l’argent)',
+                ),
+                items: [
+                  for (final c in _destinations)
+                    DropdownMenuItem(
+                      value: c,
+                      child: Text(
+                        _caisses
+                                .where(
+                                  (j) =>
+                                      j.code == _caisseParametres.journalDe(c),
+                                )
+                                .map(_journalEtCompte)
+                                .firstOrNull ??
+                            _caisseLabel(c),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setState(() {
+                  _caisse = v ?? _caisse;
+                  _source = _sourceParDefaut;
+                  _date = _dateParDefaut;
+                }),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('alimentation-montant'),
+                controller: _montant,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                decoration: _inputDecoration('Montant à transférer *'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('alimentation-libelle'),
+                controller: _libelle,
+                onChanged: (_) => setState(() {}),
+                decoration: _inputDecoration(
+                  'Libellé (ex : Provision hebdomadaire) *',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ErpDateFilter(
+                  label: 'Date',
+                  value: _date,
+                  onChanged: (v) => setState(() => _date = v ?? _dateParDefaut),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                key: const ValueKey('alimentation-ecritures'),
+                padding: const EdgeInsets.all(12),
+                color: const Color(0xFFE3F2FD),
+                child: Text(
+                  sansJournal
+                      ? 'La Direction doit d’abord choisir le journal de cette caisse dans « Paramètres des caisses ».'
+                      : sansCompte != null
+                      ? 'Le journal $sansCompte n’a pas de compte de trésorerie : ajoutez-le dans « Code journaux ».'
+                      : _source.isEmpty
+                      ? 'Aucune écriture automatique : le comptable saisit cette entrée dans « Saisie des Journaux ».'
+                      : 'Écritures passées à la Mise à jour de la comptabilité :\n'
+                            '• Journal $_source : Débit $_compteVirement / Crédit ${_compte(_source)}\n'
+                            '• Journal $_destination : Débit ${_compte(_destination)} / Crédit $_compteVirement',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          key: const ValueKey('alimentation-save'),
+          onPressed: !valide
+              ? null
+              : () => Navigator.pop(context, (
+                  caisse: _caisse,
+                  source: _source,
+                  montant: montant,
+                  libelle: _libelle.text.trim(),
+                  date: DateFormat('dd/MM/yyyy').format(_date),
+                )),
+          child: const Text('Valider le virement'),
+        ),
+      ],
+    );
+  }
 }
 
 // Dernières alimentations d'une caisse : reçu et annulation.
@@ -599,8 +796,8 @@ class _AlimentationsCard extends StatelessWidget {
                       [
                         m.recu,
                         m.date,
-                        m.provenance,
-                        if (m.observations.isNotEmpty) m.observations,
+                        _provenance(m),
+                        m.observations,
                         m.auteur,
                       ].join('  •  '),
                       overflow: TextOverflow.ellipsis,
@@ -635,7 +832,9 @@ class _AlimentationsCard extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Annuler l’alimentation ${m.recu} ?'),
-        content: Text('${_amountText(m.montant)} sera retiré de la caisse.'),
+        content: Text(
+          '${_amountText(m.montant)} sera retiré de la caisse${m.caisseOrigine.isEmpty ? '' : ' et rendu à la ${_caisseLabel(m.caisseOrigine).toLowerCase()}'}.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),

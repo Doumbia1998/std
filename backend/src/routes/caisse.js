@@ -2,7 +2,7 @@ const express = require('express');
 const { withTransaction } = require('../db');
 const { badRequest, conflict, forbidden, notFound } = require('../errors');
 const { requireModule } = require('../auth');
-const { text, optionalRef, amount, oneOf, list, sqlDateToFr, sqlDateTimeToFr } = require('../format');
+const { text, optionalRef, amount, oneOf, list, frDateToSql, sqlDateToFr, sqlDateTimeToFr } = require('../format');
 const { isAdmin } = require('../auth');
 const { isDirection } = require('./facturesAgent');
 
@@ -12,8 +12,6 @@ const CAISSES = [PRINCIPALE, DEPENSES];
 const CAISSIER_PRINCIPAL = 'Caissier Principal';
 const CAISSIER_DEPENSES = 'Caissier Dépenses';
 const STATUTS = ['Payé', 'Commencement'];
-// Argent qui entre dans une caisse sans venir d'un client ni de l'autre caisse.
-const PROVENANCES = ['Banque', 'Direction', 'Autre'];
 const VIREMENTS = ['Approvisionnement', 'Reversement'];
 const round = (value) => Math.round(Number(value) * 100) / 100;
 const saisieSql = (column) =>
@@ -45,6 +43,8 @@ function mouvementJson(m) {
     bonId: m.bon_id ?? '',
     caisse: m.caisse ?? '',
     provenance: m.provenance,
+    journalSource: m.journal_source ?? '',
+    caisseSource: m.caisse_source ?? '',
     receptionneLe: sqlDateToFr(m.receptionne_le),
     receptionnePar: m.receptionne_par,
     imputeLe: sqlDateToFr(m.impute_le),
@@ -88,6 +88,7 @@ function evenements(caisse, mouvements) {
     const recu = m.receptionne_le;
     if (m.type === 'Alimentation') {
       if (m.caisse === caisse) events.push({ date: m.date, recette: montant, depense: 0 });
+      if (m.caisse_source === caisse) events.push({ date: m.date, recette: 0, depense: montant });
       continue;
     }
     if (caisse === PRINCIPALE) {
@@ -104,7 +105,7 @@ function evenements(caisse, mouvements) {
 }
 
 async function soldeCaisse(client, caisse) {
-  const { rows } = await client.query('SELECT type, date, montant, receptionne_le, caisse FROM caisse_mouvements');
+  const { rows } = await client.query('SELECT type, date, montant, receptionne_le, caisse, caisse_source FROM caisse_mouvements');
   return round(evenements(caisse, rows).reduce((s, e) => s + e.recette - e.depense, 0));
 }
 
@@ -137,12 +138,14 @@ const verrouiller = (client) => client.query('SELECT pg_advisory_xact_lock(4242)
 async function inserer(client, m, user) {
   const { rows: [saved] } = await client.query(
     `INSERT INTO caisse_mouvements (id, type, date, montant, recu_numero, dossier_id,
-       operation_uid, statut_reglement, mode_paiement, bon_id, observations, auteur, caisse, provenance)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       operation_uid, statut_reglement, mode_paiement, bon_id, observations, auteur, caisse, provenance,
+       journal_source, journal_destination, caisse_source)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
      RETURNING *, ${saisieSql('cree_le')} AS saisie`,
     [m.id, m.type, m.date, m.montant, m.recuNumero ?? null, m.dossierId ?? null,
       m.operationUid ?? null, m.statut ?? '', m.modePaiement ?? '', m.bonId ?? null,
-      m.observations ?? '', user.nom, m.caisse ?? null, m.provenance ?? ''],
+      m.observations ?? '', user.nom, m.caisse ?? null, m.provenance ?? '',
+      m.journalSource ?? null, m.journalDestination ?? null, m.caisseSource ?? null],
   );
   return mouvementJson(saved);
 }
@@ -304,29 +307,64 @@ async function virement(client, body, user) {
   return { mouvement };
 }
 
-// Alimentation d'une caisse par la banque ou la direction, avec un reçu. Après
-// l'arrêt de la caisse, l'argent est le fond du lendemain.
+// Alimentation d'une caisse par virement de fonds, avec un reçu : l'argent sort
+// d'un journal de caisse ou de banque. Sans journal source, il vient de la
+// Direction. Après l'arrêt de la caisse, c'est le fond du lendemain.
 async function alimenter(client, body, user) {
   const id = text(body, 'id', { required: true, max: 120 });
   const caisse = oneOf(body, 'caisse', CAISSES);
-  const provenance = oneOf(body, 'provenance', PROVENANCES);
+  const source = optionalRef(body, 'journalSource');
   const montant = amount(body, 'montant', { min: 0.01 });
-  const observations = text(body, 'observations', { max: 2000 });
-  if (provenance === 'Autre' && !observations) throw badRequest('Précisez d’où vient l’argent.');
-  exiger(caisse === PRINCIPALE ? peutPrincipale(user) : peutDepenses(user), caisse);
+  const libelle = text(body, 'libelle', { max: 500 }) || 'Virement de fonds';
+  const date = frDateToSql(body.date, 'date');
+  if (!date) throw badRequest('La date est obligatoire.');
+  const peut = (c) => exiger(c === PRINCIPALE ? peutPrincipale(user) : peutDepenses(user), c);
+  peut(caisse);
   await verrouiller(client);
-  await journalDe(client, caisse);
-  const { rows: arret } = await client.query(
-    'SELECT 1 FROM caisse_clotures WHERE caisse = $1 AND date = $2',
-    [caisse, today()],
-  );
-  const date = arret.length > 0 ? tomorrow() : today();
+  const destination = await journalDe(client, caisse);
   await verifierOuverte(client, caisse, date);
+  if (date > today()) {
+    const { rows: arret } = await client.query(
+      'SELECT 1 FROM caisse_clotures WHERE caisse = $1 AND date = $2',
+      [caisse, today()],
+    );
+    if (date !== tomorrow() || arret.length === 0) {
+      throw badRequest('La date ne peut être celle de demain que si la caisse est déjà arrêtée aujourd’hui.');
+    }
+  }
+  let caisseSource = null;
+  if (source) {
+    if (source === destination) throw badRequest('La source et la destination doivent être différentes.');
+    const { rows } = await client.query(
+      'SELECT code, type, compte_tresorerie FROM journaux WHERE code = ANY ($1::text[])',
+      [[source, destination]],
+    );
+    const journal = rows.find((j) => j.code === source);
+    if (!journal || !['Caisse', 'Banque'].includes(journal.type)) {
+      throw badRequest('Choisissez une caisse ou une banque comme source.');
+    }
+    const sansCompte = rows.find((j) => !j.compte_tresorerie);
+    if (sansCompte) {
+      throw conflict(`Le journal ${sansCompte.code} n’a pas de compte de trésorerie : ajoutez-le dans « Code journaux ».`);
+    }
+    // La source peut être l'autre caisse suivie ici : son solde baisse.
+    const { rows: [liee] } = await client.query('SELECT code FROM caisses WHERE journal_code = $1', [source]);
+    if (liee) {
+      caisseSource = liee.code;
+      peut(caisseSource);
+      await verifierOuverte(client, caisseSource, date);
+      const solde = await soldeCaisse(client, caisseSource);
+      if (montant > solde) {
+        throw conflict(`Solde insuffisant dans la caisse ${caisseSource.toLowerCase()} (${solde}).`);
+      }
+    }
+  }
   const { rows: [{ numero }] } = await client.query("SELECT nextval('recus_caisse_seq') AS numero");
   return {
     mouvement: await inserer(
       client,
-      { id, type: 'Alimentation', date, montant, recuNumero: numero, caisse, provenance, observations },
+      { id, type: 'Alimentation', date, montant, recuNumero: numero, caisse, observations: libelle,
+        provenance: source ? '' : 'Direction', journalSource: source, journalDestination: destination, caisseSource },
       user,
     ),
   };
@@ -366,6 +404,7 @@ async function annuler(client, id, user) {
     await verifierOuverte(client, DEPENSES, m.date);
   } else if (m.type === 'Alimentation') {
     await verifierOuverte(client, m.caisse, m.date);
+    if (m.caisse_source) await verifierOuverte(client, m.caisse_source, m.date);
     if (Number(m.montant) > (await soldeCaisse(client, m.caisse))) {
       throw conflict('Une partie de cet argent est déjà sortie de la caisse : l’alimentation ne peut plus être annulée.');
     }
@@ -402,7 +441,7 @@ async function cloturer(client, body, user) {
     [caisse, date],
   );
   if (existing.length > 0) throw conflict(`La caisse ${caisse.toLowerCase()} est déjà clôturée aujourd'hui.`);
-  const { rows } = await client.query('SELECT type, date, montant, receptionne_le, caisse FROM caisse_mouvements');
+  const { rows } = await client.query('SELECT type, date, montant, receptionne_le, caisse, caisse_source FROM caisse_mouvements');
   const events = evenements(caisse, rows);
   const duJour = events.filter((e) => e.date === date);
   const recettes = round(duJour.reduce((s, e) => s + e.recette, 0));

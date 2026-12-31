@@ -273,12 +273,14 @@ abstract class ErpBackend {
     required double montant,
     String observations = '',
   });
-  // Argent de la banque ou de la direction ; reçu de caisse numéroté.
+  // Virement de fonds d'un journal de caisse ou de banque ('' : Direction) ;
+  // reçu de caisse numéroté.
   Future<CaisseMouvement> alimenterCaisse({
     required String caisse,
     required double montant,
-    required String provenance,
-    String observations,
+    required String journalSource,
+    required String libelle,
+    required String date,
   });
   Future<void> receptionnerVirement(CaisseMouvement virement);
   // Retire aussi le règlement client du dossier pour un encaissement.
@@ -890,16 +892,18 @@ class HttpErpBackend implements ErpBackend {
   Future<CaisseMouvement> alimenterCaisse({
     required String caisse,
     required double montant,
-    required String provenance,
-    String observations = '',
+    required String journalSource,
+    required String libelle,
+    required String date,
   }) async {
     final result =
         await _send('POST', '/caisse/alimentations', {
               'id': newLocalId('al'),
               'caisse': caisse,
               'montant': montant,
-              'provenance': provenance,
-              'observations': observations,
+              'journalSource': journalSource,
+              'libelle': libelle,
+              'date': date,
             })
             as Map<String, dynamic>;
     return caisseMouvementFromJson(result['mouvement'] as Map<String, dynamic>);
@@ -1727,6 +1731,8 @@ class MemoryErpBackend implements ErpBackend {
     String observations = '',
     String caisse = '',
     String provenance = '',
+    String journalSource = '',
+    String caisseOrigine = '',
     String? date,
   }) {
     final m = CaisseMouvement(
@@ -1735,6 +1741,8 @@ class MemoryErpBackend implements ErpBackend {
       date: date ?? _todayFr,
       caisse: caisse,
       provenance: provenance,
+      journalSource: journalSource,
+      caisseOrigine: caisseOrigine,
       montant: montant,
       recuNumero: recuNumero,
       dossierId: dossierId,
@@ -1854,25 +1862,28 @@ class MemoryErpBackend implements ErpBackend {
   Future<CaisseMouvement> alimenterCaisse({
     required String caisse,
     required double montant,
-    required String provenance,
-    String observations = '',
+    required String journalSource,
+    required String libelle,
+    required String date,
   }) async {
-    final arret = caisseClotures.any(
-      (c) => c.caisse == caisse && c.date == _todayFr,
-    );
+    final origine = [
+      caissePrincipale,
+      caisseDepenses,
+    ].where((c) => caisseParametres.journalDe(c) == journalSource).firstOrNull;
+    if (origine != null && montant > soldeCaisse(origine, caisseMouvements)) {
+      throw const ErpBackendException('Solde insuffisant.', status: 409);
+    }
     return _mouvement(
       CaisseMouvement.alimentation,
       montant,
       caisse: caisse,
-      provenance: provenance,
-      observations: observations,
+      provenance: journalSource.isEmpty ? 'Direction' : '',
+      journalSource: journalSource,
+      caisseOrigine: origine ?? '',
+      observations: libelle,
       recuNumero:
           caisseMouvements.fold(0, (m, c) => math.max(m, c.recuNumero)) + 1,
-      date: arret
-          ? DateFormat(
-              'dd/MM/yyyy',
-            ).format(DateTime.now().add(const Duration(days: 1)))
-          : null,
+      date: date,
     );
   }
 
