@@ -2254,15 +2254,43 @@ void main() {
       '25000',
     );
     await tester.pumpAndSettle();
+    // Les deux écritures sont annoncées, avec le compte de virement.
+    expect(
+      find.textContaining('Journal CD : Débit 58500000 / Crédit 57110002'),
+      findsOneWidget,
+    );
+    // La caisse des dépenses est vide : on ne peut rien en sortir.
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('alimentation-save')))
+          .onPressed,
+      isNull,
+    );
+    await toucher('alimentation-source-Principale');
+    await tester.tap(find.textContaining('Direction (sans journal)').last);
+    await tester.pumpAndSettle();
     await toucher('alimentation-save');
     final fond = backend.caisseMouvements.last;
-    expect(fond.provenance, 'Banque');
+    expect(fond.provenance, 'Direction');
     expect(fond.date, isNot(cloture.date));
     expect(soldeCaisse(caissePrincipale, backend.caisseMouvements), 215000);
     await toucher('alimentation-annuler-${fond.recu}');
     await tester.tap(find.text('Annuler l’alimentation'));
     await tester.pumpAndSettle();
     expect(soldeCaisse(caissePrincipale, backend.caisseMouvements), 190000);
+
+    // De la caisse principale vers les dépenses, comme un virement de fonds.
+    await open('Caisse Dépenses');
+    await toucher('caisse-alimenter');
+    await tester.enterText(
+      find.byKey(const ValueKey('alimentation-montant')),
+      '40000',
+    );
+    await tester.pumpAndSettle();
+    await toucher('alimentation-save');
+    expect(backend.caisseMouvements.last.journalSource, 'CA');
+    expect(soldeCaisse(caissePrincipale, backend.caisseMouvements), 150000);
+    expect(soldeCaisse(caisseDepenses, backend.caisseMouvements), 40000);
     await open('Relevé de Caisse');
 
     // L'administrateur déclôture une caisse clôturée par erreur.

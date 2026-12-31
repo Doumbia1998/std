@@ -1153,22 +1153,45 @@ test('the cash desks collect invoices, pay vouchers, transfer and close the day'
   assert.equal((await call('POST', '/caisse/clotures', { caisse: 'Principale' })).status, 409);
 
   // Après l'arrêt, la caisse est alimentée pour le lendemain, avec un reçu.
-  const alimenter = (body) => call('POST', '/caisse/alimentations', { caisse: 'Principale', montant: 1000, ...body });
-  assert.equal((await alimenter({ id: 'al-0', provenance: 'Inconnue' })).status, 400);
-  assert.equal((await alimenter({ id: 'al-0', provenance: 'Autre' })).status, 400);
-  const fond = await alimenter({ id: 'al-1', provenance: 'Banque' });
+  const demain = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  const [an, mois, jour] = demain.split('-');
+  const demainFr = `${jour}/${mois}/${an}`;
+  await call('PUT', '/comptes/acc-bk', { code: '521099', libelle: 'Banque test', nature: 'Banque' });
+  assert.equal((await call('PUT', '/journaux/BK', { code: 'BK', intitule: 'Banque test', type: 'Banque', compteTresorerie: '521099' })).status, 200);
+  const alimenter = (body) =>
+    call('POST', '/caisse/alimentations', { caisse: 'Principale', journalSource: 'BK', montant: 1000, date: todayFr, libelle: 'Provision', ...body });
+  assert.equal((await alimenter({ id: 'al-0' })).status, 409); // arrêtée aujourd'hui
+  assert.equal((await alimenter({ id: 'al-0', date: demainFr, journalSource: 'CP' })).status, 400);
+  assert.equal((await alimenter({ id: 'al-0', date: demainFr, journalSource: 'VEN' })).status, 400);
+  assert.equal((await alimenter({ id: 'al-0', caisse: 'Dépenses', date: demainFr })).status, 400);
+  const fond = await alimenter({ id: 'al-1', date: demainFr });
   assert.equal(fond.status, 200);
-  assert.notEqual(fond.body.mouvement.date, todayFr);
   assert.ok(fond.body.mouvement.recuNumero > 0);
-  assert.equal((await alimenter({ id: 'al-2', caisse: 'Dépenses', provenance: 'Direction' })).body.mouvement.date, todayFr);
-  // La comptabilité n'est pas touchée par les alimentations.
-  const [jour, mois, an] = fond.body.mouvement.date.split('/');
-  const maj = await call('POST', '/comptabilite/mise-a-jour', { du: todayFr, au: `${jour}/${mois}/${an}`, categories: ['reglements'] });
-  assert.equal(maj.status, 200);
-  const ecritures = await call('GET', `/comptabilite/ecritures?journal=CP&mois=${an}-${mois}`);
-  assert.equal(ecritures.body.filter((l) => l.debit === 1000 || l.credit === 1000).length, 0);
-  assert.equal((await call('DELETE', '/caisse/mouvements/al-1')).status, 200);
-  assert.equal((await call('DELETE', '/caisse/mouvements/al-2')).status, 200);
+  // De la caisse principale vers les dépenses : le solde de la source baisse.
+  assert.equal((await alimenter({ id: 'al-2', caisse: 'Dépenses', journalSource: 'CP' })).status, 409);
+  await call('POST', '/caisse/clotures/annulation', { caisse: 'Principale' });
+  assert.equal((await alimenter({ id: 'al-2', caisse: 'Dépenses', journalSource: 'CP', montant: 99999999 })).status, 409);
+  const interne = await alimenter({ id: 'al-2', caisse: 'Dépenses', journalSource: 'CP', montant: 1500 });
+  assert.equal(interne.body.mouvement.caisseSource, 'Principale');
+  assert.equal((await alimenter({ id: 'al-3', journalSource: '' })).body.mouvement.provenance, 'Direction');
+
+  // Deux écritures par virement, à la mise à jour de la comptabilité.
+  const maj = () => call('POST', '/comptabilite/mise-a-jour', { du: todayFr, au: demainFr, categories: ['reglements'] });
+  assert.ok((await maj()).body.ignores.some((i) => i.includes('sans journal source')));
+  const lignes = async (journal, montant) =>
+    (await call('GET', `/comptabilite/ecritures?journal=${journal}&mois=${now.slice(0, 7)}`)).body
+      .filter((l) => l.debit === montant || l.credit === montant)
+      .map((l) => [l.compte, l.debit, l.credit]);
+  assert.deepEqual(await lignes('CP', 1500), [['58500000', 1500, 0], ['571001', 0, 1500]]);
+  assert.deepEqual(await lignes('CD', 1500), [['571002', 1500, 0], ['58500000', 0, 1500]]);
+  await maj(); // relancer ne double rien
+  assert.equal((await lignes('CP', 1500)).length, 2);
+  for (const id of ['al-1', 'al-2', 'al-3']) {
+    assert.equal((await call('DELETE', `/caisse/mouvements/${id}`)).status, 200);
+  }
+  await maj();
+  assert.equal((await lignes('CP', 1500)).length, 0);
+  assert.equal((await call('POST', '/caisse/clotures', { caisse: 'Principale' })).status, 200);
   assert.equal((await call('DELETE', '/caisse/mouvements/rc-1')).status, 409);
 
   // Seul l'administrateur peut déclôturer une caisse clôturée par erreur.

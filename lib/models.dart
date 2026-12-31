@@ -1027,6 +1027,9 @@ class CaisseMouvement {
   // Alimentation : caisse qui reçoit l'argent, et d'où il vient.
   final String caisse;
   final String provenance;
+  final String journalSource;
+  // Autre caisse suivie d'où sort l'argent ('' : banque ou Direction).
+  final String caisseOrigine;
   // Virement : date et auteur de la réception par la caisse de destination.
   String receptionneLe;
   String receptionnePar;
@@ -1042,7 +1045,6 @@ class CaisseMouvement {
   static const approvisionnement = 'Approvisionnement';
   static const reversement = 'Reversement';
   static const alimentation = 'Alimentation';
-  static const provenances = ['Banque', 'Direction', 'Autre'];
 
   CaisseMouvement({
     required this.id,
@@ -1057,6 +1059,8 @@ class CaisseMouvement {
     this.bonId = '',
     this.caisse = '',
     this.provenance = '',
+    this.journalSource = '',
+    this.caisseOrigine = '',
     this.receptionneLe = '',
     this.receptionnePar = '',
     this.imputeLe = '',
@@ -1133,6 +1137,8 @@ List<CaisseEvenement> evenementsCaisse(
         events.add(CaisseEvenement(m, m.date, 0, m.montant));
       case CaisseMouvement.alimentation when m.caisse == caisse:
         events.add(CaisseEvenement(m, m.date, m.montant, 0));
+      case CaisseMouvement.alimentation when m.caisseOrigine == caisse:
+        events.add(CaisseEvenement(m, m.date, 0, m.montant));
       case CaisseMouvement.approvisionnement || CaisseMouvement.reversement:
         if (m.caisseSource == caisse) {
           events.add(CaisseEvenement(m, m.date, 0, m.montant));
