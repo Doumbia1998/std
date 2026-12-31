@@ -2023,7 +2023,7 @@ Future<void> _printFactureTransitaire(
   final logo = await _loadPdfLogo();
   final doc = pw.Document(
     title: 'Facture ${f.reference}',
-    author: 'Sylla Transit & Transport',
+    author: 'Sylla Transit Dakar',
   );
   doc.addPage(
     pw.MultiPage(
@@ -2042,15 +2042,15 @@ Future<void> _printFactureTransitaire(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'STT',
+                  'SYLLA TRANSIT DAKAR',
                   style: pw.TextStyle(
                     color: _pdfPrimary,
-                    fontSize: 18,
+                    fontSize: 13,
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
                 pw.Text(
-                  'SYLLA TRANSIT & TRANSPORT',
+                  'Transit · Transport · Logistique',
                   style: const pw.TextStyle(fontSize: 8),
                 ),
                 pw.Text(
@@ -2082,7 +2082,7 @@ Future<void> _printFactureTransitaire(
       footer: (context) => pw.Container(
         alignment: pw.Alignment.centerRight,
         child: pw.Text(
-          'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
+          'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
           style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
         ),
       ),

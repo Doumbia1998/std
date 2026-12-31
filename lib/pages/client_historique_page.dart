@@ -319,7 +319,7 @@ class _ClientHistoriquePageState extends State<ClientHistoriquePage> {
     final client = widget.client;
     final doc = pw.Document(
       title: 'Relevé client ${client.nom}',
-      author: 'Sylla Transit & Transport',
+      author: 'Sylla Transit Dakar',
     );
     // Solde progressif, du plus ancien au plus récent.
     final chrono = rows.reversed.toList();
@@ -345,15 +345,15 @@ class _ClientHistoriquePageState extends State<ClientHistoriquePage> {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'STT',
+                    'SYLLA TRANSIT DAKAR',
                     style: pw.TextStyle(
                       color: _pdfPrimary,
-                      fontSize: 18,
+                      fontSize: 13,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                   pw.Text(
-                    'SYLLA TRANSIT & TRANSPORT',
+                    'Transit · Transport · Logistique',
                     style: const pw.TextStyle(fontSize: 8),
                   ),
                 ],

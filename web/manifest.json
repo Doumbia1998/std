@@ -1,6 +1,6 @@
 {
-  "name": "Sylla Transit & Transport",
-  "short_name": "STT",
+  "name": "Sylla Transit Dakar",
+  "short_name": "Sylla Transit",
   "description": "Suivi des dossiers de transit Dakar-Bamako",
   "start_url": ".",
   "display": "standalone",

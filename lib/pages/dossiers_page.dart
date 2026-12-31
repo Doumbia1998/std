@@ -43,7 +43,7 @@ const _monthNames = [
   'Décembre',
 ];
 
-// Prochain numéro de la forme PREFIXE-MMAA-NNNN (ex. FAC-STT-1026-0001).
+// Prochain numéro de la forme PREFIXE-MMAA-NNNN (ex. FAC-STD-1026-0001).
 String _nextInvoiceNumber(
   String prefix,
   Iterable<String> existing,

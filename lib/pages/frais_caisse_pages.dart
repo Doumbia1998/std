@@ -790,7 +790,7 @@ class _CashControlPageState extends State<CashControlPage> {
     final outflow = lines.fold<double>(0, (s, l) => s + l.depense);
     final doc = pw.Document(
       title: 'Contrôle de caisse',
-      author: 'Sylla Transit & Transport',
+      author: 'Sylla Transit Dakar',
     );
     doc.addPage(
       pw.MultiPage(
@@ -810,15 +810,15 @@ class _CashControlPageState extends State<CashControlPage> {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'STT',
+                      'SYLLA TRANSIT DAKAR',
                       style: pw.TextStyle(
                         color: _pdfPrimary,
-                        fontSize: 18,
+                        fontSize: 13,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
                     pw.Text(
-                      'SYLLA TRANSIT & TRANSPORT',
+                      'Transit · Transport · Logistique',
                       style: const pw.TextStyle(fontSize: 8),
                     ),
                     pw.Text(
@@ -846,7 +846,7 @@ class _CashControlPageState extends State<CashControlPage> {
           alignment: pw.Alignment.centerRight,
           margin: const pw.EdgeInsets.only(top: 8),
           child: pw.Text(
-            'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
+            'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
           ),
         ),

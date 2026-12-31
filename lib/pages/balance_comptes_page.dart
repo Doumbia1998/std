@@ -408,7 +408,7 @@ class _BalanceComptesPageState extends State<BalanceComptesPage> {
         'Période comptable du ${_fr.format(_from!)} au ${_fr.format(_to!)}';
     final doc = pw.Document(
       title: 'Balance des comptes',
-      author: 'Sylla Transit & Transport',
+      author: 'Sylla Transit Dakar',
     );
     doc.addPage(
       pw.MultiPage(
@@ -428,15 +428,15 @@ class _BalanceComptesPageState extends State<BalanceComptesPage> {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'STT',
+                      'SYLLA TRANSIT DAKAR',
                       style: pw.TextStyle(
                         color: _pdfPrimary,
-                        fontSize: 18,
+                        fontSize: 13,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
                     pw.Text(
-                      'SYLLA TRANSIT & TRANSPORT',
+                      'Transit · Transport · Logistique',
                       style: const pw.TextStyle(fontSize: 8),
                     ),
                     pw.Text(period, style: const pw.TextStyle(fontSize: 9)),
@@ -454,7 +454,7 @@ class _BalanceComptesPageState extends State<BalanceComptesPage> {
             ),
             pw.SizedBox(height: 10),
             pw.Text(
-              'Impression provisoire • Tirée le ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}',
+              'Impression provisoire · Tirée le ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}',
               style: const pw.TextStyle(fontSize: 9),
             ),
             pw.SizedBox(height: 8),
@@ -464,7 +464,7 @@ class _BalanceComptesPageState extends State<BalanceComptesPage> {
           alignment: pw.Alignment.centerRight,
           margin: const pw.EdgeInsets.only(top: 8),
           child: pw.Text(
-            'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
+            'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
           ),
         ),

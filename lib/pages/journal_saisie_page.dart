@@ -591,8 +591,8 @@ class _JournalSaisiePageState extends State<JournalSaisiePage> {
     final debit = lines.fold<double>(0, (s, l) => s + l.debit);
     final credit = lines.fold<double>(0, (s, l) => s + l.credit);
     final title =
-        '${widget.intitule.toUpperCase()} • ${_moisLongs[widget.month - 1]} ${widget.year}';
-    final doc = pw.Document(title: title, author: 'Sylla Transit & Transport');
+        '${widget.intitule.toUpperCase()} · ${_moisLongs[widget.month - 1]} ${widget.year}';
+    final doc = pw.Document(title: title, author: 'Sylla Transit Dakar');
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4.landscape,
@@ -610,15 +610,15 @@ class _JournalSaisiePageState extends State<JournalSaisiePage> {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'STT',
+                    'SYLLA TRANSIT DAKAR',
                     style: pw.TextStyle(
                       color: _pdfPrimary,
-                      fontSize: 18,
+                      fontSize: 13,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                   pw.Text(
-                    'SYLLA TRANSIT & TRANSPORT',
+                    'Transit · Transport · Logistique',
                     style: const pw.TextStyle(fontSize: 8),
                   ),
                 ],

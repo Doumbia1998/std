@@ -393,7 +393,7 @@ void main() {
         .widget<TextFormField>(find.byKey(const ValueKey('invoice-number')))
         .controller!
         .text;
-    expect(reference, startsWith('FAC-STT-'));
+    expect(reference, startsWith('FAC-STD-'));
     final amount = find.byKey(const ValueKey('invoice-amount-0'));
     await tester.ensureVisible(amount);
     await tester.enterText(amount, '100000');

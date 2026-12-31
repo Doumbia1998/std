@@ -768,7 +768,7 @@ Future<void> _printAgedBalance(
   final cellStyle = const pw.TextStyle(fontSize: 8);
   final doc = pw.Document(
     title: 'Balance âgée des clients',
-    author: 'Sylla Transit & Transport',
+    author: 'Sylla Transit Dakar',
   );
   double sum(double Function(_AgedBalanceRow) pick) =>
       rows.fold(0, (s, r) => s + pick(r));
@@ -789,20 +789,20 @@ Future<void> _printAgedBalance(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'STT',
+                  'SYLLA TRANSIT DAKAR',
                   style: pw.TextStyle(
                     color: _pdfPrimary,
-                    fontSize: 18,
+                    fontSize: 13,
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
                 pw.Text(
-                  'SYLLA TRANSIT & TRANSPORT',
+                  'Transit · Transport · Logistique',
                   style: const pw.TextStyle(fontSize: 8),
                 ),
                 pw.Text(
                   'Date de tirage : ${DateFormat('dd/MM/yyyy').format(DateTime.now())}'
-                  '   •   Arrêtée au ${DateFormat('dd/MM/yyyy').format(reference)}',
+                  '   ·   Arrêtée au ${DateFormat('dd/MM/yyyy').format(reference)}',
                   style: const pw.TextStyle(fontSize: 8),
                 ),
               ],
@@ -819,7 +819,7 @@ Future<void> _printAgedBalance(
         alignment: pw.Alignment.centerRight,
         margin: const pw.EdgeInsets.only(top: 8),
         child: pw.Text(
-          'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
+          'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
           style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
         ),
       ),

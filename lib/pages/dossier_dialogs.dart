@@ -360,7 +360,7 @@ class _DossierEditorDialogState extends State<_DossierEditorDialog> {
     super.initState();
     final d = widget.initial;
     if (d == null) {
-      _number.text = 'STT-${DateFormat('yyMMdd-HHmm').format(DateTime.now())}';
+      _number.text = 'STD-${DateFormat('yyMMdd-HHmm').format(DateTime.now())}';
       _containers.add(_ContainerDraft());
       return;
     }
@@ -928,7 +928,7 @@ class _FacturationDialogState extends State<_FacturationDialog> {
       _date = _parseFrDate(invoice.dateEmission) ?? DateTime.now();
     } else {
       _reference.text = _nextInvoiceNumber(
-        'FAC-STT',
+        'FAC-STD',
         widget.dossiers.map((d) => d.factureClient.reference),
         _date,
       );
