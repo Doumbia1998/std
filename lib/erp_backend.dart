@@ -43,6 +43,7 @@ class ErpData {
   final List<SuiviDossier> suiviDossiers;
   final List<SuiviConteneur> suiviConteneurs;
   final List<SuiviAppel> suiviAppels;
+  final List<FactureGroupee> facturesGroupees;
 
   const ErpData({
     required this.user,
@@ -67,6 +68,7 @@ class ErpData {
     this.suiviDossiers = const [],
     this.suiviConteneurs = const [],
     this.suiviAppels = const [],
+    this.facturesGroupees = const [],
   });
 }
 
@@ -225,6 +227,13 @@ abstract class ErpBackend {
     String dossierId,
     String numero,
     String reponse,
+  );
+
+  // Valide la facture client de chaque dossier, tous ou aucun. Les dossiers
+  // donnés sont mis à jour une fois l'enregistrement accepté.
+  Future<FactureGroupee> saveFactureGroupee(
+    FactureGroupee facture,
+    Map<TransitDossier, List<InvoiceLine>> lignes,
   );
 
   // Bons de caisse (frais des camions, dépenses administratives).
@@ -432,6 +441,10 @@ class HttpErpBackend implements ErpBackend {
       ),
       suiviDossiers: suivi('dossiers').map(suiviDossierFromJson).toList(),
       suiviConteneurs: suivi('conteneurs').map(suiviConteneurFromJson).toList(),
+      facturesGroupees: [
+        for (final f in json['facturesGroupees'] as List? ?? const [])
+          factureGroupeeFromJson(f as Map<String, dynamic>),
+      ],
       suiviAppels: suivi('appels').map(suiviAppelFromJson).toList(),
       dossiers: _rememberDossiers([
         for (final dossier in rows('dossiers'))
@@ -647,6 +660,41 @@ class HttpErpBackend implements ErpBackend {
         )
         as Map<String, dynamic>,
   );
+
+  @override
+  Future<FactureGroupee> saveFactureGroupee(
+    FactureGroupee facture,
+    Map<TransitDossier, List<InvoiceLine>> lignes,
+  ) async {
+    final result = await _send(
+      'PUT',
+      '/factures-groupees/${_segment(facture.id)}',
+      {
+        'reference': facture.reference,
+        'societeId': facture.societeId,
+        'dateEmission': facture.dateEmission,
+        'observations': facture.observations,
+        'version': facture.version,
+        'dossiers': [
+          for (final MapEntry(key: dossier, value: l) in lignes.entries)
+            {
+              'dossierId': dossier.id,
+              'version': dossier.version,
+              'lignes': l.map(invoiceLineToJson).toList(),
+            },
+        ],
+      },
+    );
+    final saved = _appliquerFactureGroupee(facture, lignes);
+    final versions = {
+      for (final d in result['dossiers'] as List)
+        d['id'] as String: (d['version'] as num).toInt(),
+    };
+    for (final d in lignes.keys) {
+      d.version = versions[d.id] ?? d.version;
+    }
+    return saved;
+  }
 
   @override
   Future<void> saveFactureAgent(FactureAgent facture) async {
@@ -995,6 +1043,33 @@ class HttpErpBackend implements ErpBackend {
       _send('DELETE', '/dossiers/${_segment(dossier.id)}');
 }
 
+// Même résultat que le serveur sur les factures clients des dossiers.
+FactureGroupee _appliquerFactureGroupee(
+  FactureGroupee f,
+  Map<TransitDossier, List<InvoiceLine>> lignes,
+) {
+  for (final (i, MapEntry(key: d, value: l)) in lignes.entries.indexed) {
+    d.factureClient
+      ..reference = '${f.reference}-${'${i + 1}'.padLeft(2, '0')}'
+      ..description = 'Facture groupée ${f.reference}'
+      ..observations = f.observations
+      ..lignes = l
+      ..montant = l.fold(0, (s, ligne) => s + ligne.total)
+      ..statut = 'Clôturée'
+      ..dateEmission = f.dateEmission;
+  }
+  return FactureGroupee(
+    id: f.id,
+    reference: f.reference,
+    societeId: f.societeId,
+    dateEmission: f.dateEmission,
+    observations: f.observations,
+    auteur: f.auteur,
+    version: f.version + 1,
+    dossierIds: [for (final d in lignes.keys) d.id],
+  );
+}
+
 // Version sans serveur, utilisée par les tests automatiques.
 class MemoryErpBackend implements ErpBackend {
   final List<ErpUser> users;
@@ -1017,6 +1092,7 @@ class MemoryErpBackend implements ErpBackend {
   final List<SuiviDossier> suiviDossiers = [];
   final List<SuiviConteneur> suiviConteneurs = [];
   final List<SuiviAppel> suiviAppels = [];
+  final List<FactureGroupee> facturesGroupees = [];
   final CaisseParametres caisseParametres = CaisseParametres();
   final Map<String, String> photosT1 = {};
   final Map<String, String> _passwords = {};
@@ -1100,11 +1176,25 @@ class MemoryErpBackend implements ErpBackend {
       suiviDossiers: [...suiviDossiers],
       suiviConteneurs: [...suiviConteneurs],
       suiviAppels: [...suiviAppels],
+      facturesGroupees: [...facturesGroupees],
       caisseParametres: CaisseParametres(
         principale: caisseParametres.principale,
         depenses: caisseParametres.depenses,
       ),
     );
+  }
+
+  @override
+  Future<FactureGroupee> saveFactureGroupee(
+    FactureGroupee facture,
+    Map<TransitDossier, List<InvoiceLine>> lignes,
+  ) async {
+    final saved = _appliquerFactureGroupee(facture, lignes);
+    for (final d in lignes.keys) {
+      d.version += 1;
+    }
+    _upsert(facturesGroupees, saved, (f) => f.id == saved.id);
+    return saved;
   }
 
   @override

@@ -2019,8 +2019,15 @@ Future<void> _imprimerFacture(BuildContext context, FactureTransitaire f) =>
 // Ne change que le papier : la facture enregistrée reste la même.
 class _ImprimerFactureDialog extends StatefulWidget {
   final FactureTransitaire facture;
+  final Client? societe;
+  // Facture de Sylla Transit Dakar elle-même, pas celle d'un transitaire.
+  final bool emiseParNous;
 
-  const _ImprimerFactureDialog({required this.facture});
+  const _ImprimerFactureDialog({
+    required this.facture,
+    this.societe,
+    this.emiseParNous = false,
+  });
 
   @override
   State<_ImprimerFactureDialog> createState() => _ImprimerFactureDialogState();
@@ -2035,7 +2042,7 @@ class _ImprimerFactureDialogState extends State<_ImprimerFactureDialog> {
       c.id: c,
   };
   late final Set<String> _choisis = {..._clientsFacture.keys};
-  Client? _societe;
+  late Client? _societe = widget.societe;
   bool _regroupee = false;
 
   // Un seul client : la facture est à son nom, sauf autre choix.
@@ -2152,6 +2159,7 @@ class _ImprimerFactureDialogState extends State<_ImprimerFactureDialog> {
                   _selection,
                   destinataire: _destinataire?.nom ?? '',
                   regroupee: _regroupee,
+                  emiseParNous: widget.emiseParNous,
                 );
               },
         child: const Text('Imprimer'),
@@ -2160,19 +2168,36 @@ class _ImprimerFactureDialogState extends State<_ImprimerFactureDialog> {
   );
 }
 
+bool _estSylla(Prestataire p) =>
+    _normalizeUniqueValue(p.entreprise).contains('sylla transit');
+
+// En-tête des factures de l'entreprise : sa fiche prestataire, ou son nom seul.
+Prestataire get _ficheSylla =>
+    _prestataires.where(_estSylla).firstOrNull ??
+    Prestataire(
+      id: '',
+      entreprise: 'Sylla Transit Dakar',
+      type: 'Transitaire',
+      pays: '',
+      villePort: '',
+      contact: '',
+      telephone: '',
+      email: '',
+      services: '',
+    );
+
 Future<void> _printFactureTransitaire(
   FactureTransitaire f, {
   required String destinataire,
   required bool regroupee,
+  bool emiseParNous = false,
 }) async {
-  final emetteur = _prestataires
-      .where((p) => p.id == f.transitaireId)
-      .firstOrNull;
+  final emetteur = emiseParNous
+      ? _ficheSylla
+      : _prestataires.where((p) => p.id == f.transitaireId).firstOrNull;
   // Le logo de l'application est celui de Sylla Transit Dakar : jamais sur la
   // facture d'un autre transitaire.
-  final estSylla = _normalizeUniqueValue(
-    emetteur?.entreprise ?? '',
-  ).contains('sylla transit');
+  final estSylla = emetteur != null && _estSylla(emetteur);
   final doc = factureGroupeePdf(
     f,
     emetteur: emetteur,

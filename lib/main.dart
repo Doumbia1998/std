@@ -28,6 +28,7 @@ part 'pages/comptabilite_pages.dart';
 part 'pages/dossier_dialogs.dart';
 part 'pages/depenses_frais_page.dart';
 part 'pages/dossiers_page.dart';
+part 'pages/facture_groupee_page.dart';
 part 'pages/facture_transitaire_page.dart';
 part 'pages/facture_transporteur_page.dart';
 part 'pages/frais_caisse_pages.dart';
@@ -145,6 +146,7 @@ final List<CaisseCloture> _caisseClotures = [];
 final List<SuiviDossier> _suiviDossiers = [];
 final List<SuiviConteneur> _suiviConteneurs = [];
 final List<SuiviAppel> _suiviAppels = [];
+final List<FactureGroupee> _facturesGroupees = [];
 CaisseParametres _caisseParametres = CaisseParametres();
 
 void _loadErpData(ErpData data) {
@@ -203,6 +205,9 @@ void _loadErpData(ErpData data) {
   _suiviDossiers
     ..clear()
     ..addAll(data.suiviDossiers);
+  _facturesGroupees
+    ..clear()
+    ..addAll(data.facturesGroupees);
   _suiviConteneurs
     ..clear()
     ..addAll(data.suiviConteneurs);
@@ -747,6 +752,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     ]),
     ErpModule('Factures', Icons.request_quote_rounded, [
       ErpMenuItem('Facture Client', Icons.request_quote_rounded),
+      ErpMenuItem('Facture groupée', Icons.library_books_rounded),
       ErpMenuItem('Facture Prestataire', Icons.receipt_long_rounded),
       ErpMenuItem('Facture Transitaire', Icons.directions_boat_rounded),
       ErpMenuItem('Facture Transporteur', Icons.local_shipping_rounded),
@@ -1026,6 +1032,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
           kind: DossierInvoiceKind.client,
           userDisplayName: widget.userDisplayName,
         );
+      case 'Facture groupée':
+        return const FactureGroupeePage();
       case 'Facture Prestataire':
         return DossierInvoicesPage(
           dossiers: _dossiers,

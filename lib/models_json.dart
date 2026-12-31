@@ -176,7 +176,7 @@ InvoiceLine _invoiceLineFromJson(Map<String, dynamic> json) => InvoiceLine(
   telephoneChauffeur: _str(json['telephoneChauffeur']),
 );
 
-Map<String, dynamic> _invoiceLineToJson(InvoiceLine line) => {
+Map<String, dynamic> invoiceLineToJson(InvoiceLine line) => {
   'description': line.description,
   'quantite': line.quantite,
   'prixUnitaire': line.prixUnitaire,
@@ -221,7 +221,7 @@ Map<String, dynamic> _invoiceToJson(DossierInvoice invoice) => {
   'montant': invoice.montant,
   'statut': invoice.statut,
   'dateEmission': invoice.dateEmission,
-  'lignes': invoice.lignes.map(_invoiceLineToJson).toList(),
+  'lignes': invoice.lignes.map(invoiceLineToJson).toList(),
 };
 
 TransitDossier dossierFromJson(
@@ -847,3 +847,15 @@ SuiviAppel suiviAppelFromJson(Map<String, dynamic> json) => SuiviAppel(
   auteur: _str(json['auteur']),
   date: _str(json['date']),
 );
+
+FactureGroupee factureGroupeeFromJson(Map<String, dynamic> json) =>
+    FactureGroupee(
+      id: json['id'] as String,
+      reference: _str(json['reference']),
+      societeId: _str(json['societeId']),
+      dateEmission: _str(json['dateEmission']),
+      observations: _str(json['observations']),
+      auteur: _str(json['auteur']),
+      version: (json['version'] as num?)?.toInt() ?? 0,
+      dossierIds: (json['dossierIds'] as List? ?? const []).cast<String>(),
+    );

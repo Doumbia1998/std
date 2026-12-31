@@ -545,4 +545,4 @@ function dossiersRouter(pool) {
   return router;
 }
 
-module.exports = { dossiersRouter, loadDossiers };
+module.exports = { dossiersRouter, loadDossiers, saveInvoice };

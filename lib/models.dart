@@ -1206,3 +1206,28 @@ class SuiviAppel {
     this.date = '',
   });
 }
+
+// Un numéro de facture pour plusieurs BL. Les montants restent dans la facture
+// client de chaque dossier : c'est elle que la caisse encaisse.
+class FactureGroupee {
+  final String id;
+  final String reference;
+  // Société à qui la facture est adressée ('' : le client des dossiers).
+  final String societeId;
+  final String dateEmission;
+  final String observations;
+  final String auteur;
+  final int version;
+  final List<String> dossierIds;
+
+  const FactureGroupee({
+    required this.id,
+    required this.reference,
+    this.societeId = '',
+    required this.dateEmission,
+    this.observations = '',
+    this.auteur = '',
+    this.version = 0,
+    required this.dossierIds,
+  });
+}

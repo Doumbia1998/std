@@ -2493,6 +2493,107 @@ void main() {
     expect(find.byKey(const ValueKey('delete-dossier-z2')), findsOneWidget);
   });
 
+  testWidgets('A grouped invoice bills several clients at once', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1700, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backend = erpBackend as MemoryErpBackend;
+    final a = Client(id: 'a', nom: 'Client A', telephone: '');
+    final b = Client(id: 'b', nom: 'Client B', telephone: '');
+    backend.clients.addAll([a, b]);
+    TransitDossier dossier(String id, Client client, List<String> tcs) =>
+        TransitDossier(
+          id: id,
+          numDossier: 'STT-$id',
+          numBL: 'BL-$id',
+          numLB: '',
+          client: client,
+          nbConteneurs: tcs.length,
+          dateDebut: '01/12/2026',
+          conteneurs: [
+            for (final n in tcs)
+              TransitContainer(numero: n, type: '40 pieds', marchandise: 'Riz'),
+          ],
+        );
+    final deja = dossier('d4', b, ['TC5']);
+    deja.factureClient
+      ..statut = 'Clôturée'
+      ..montant = 1000;
+    backend.dossiers.addAll([
+      dossier('d1', a, ['TC1', 'TC2']),
+      dossier('d2', b, ['TC3']),
+      dossier('d3', b, ['TC4']),
+      deja,
+    ]);
+    backend.suiviConteneurs.add(
+      const SuiviConteneur(dossierId: 'd1', numero: 'TC1', plaque: 'AB 77'),
+    );
+    await tester.pumpWidget(const TransitTrackerApp());
+    await tester.enterText(find.byType(TextField).at(0), 'admin');
+    await tester.enterText(find.byType(TextField).at(1), '1234');
+    await tester.tap(find.text('SE CONNECTER'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Factures'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Facture groupée').last);
+    await tester.pumpAndSettle();
+    Future<void> toucher(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> saisir(String key, String text) async {
+      await tester.ensureVisible(find.byKey(ValueKey(key)));
+      await tester.enterText(find.byKey(ValueKey(key)), text);
+      await tester.pumpAndSettle();
+    }
+
+    await toucher('groupee-new');
+    // Le BL déjà facturé n'est pas proposé.
+    expect(find.text('Client B (2)'), findsOneWidget);
+    await toucher('groupee-client-a');
+    await toucher('groupee-client-b');
+    await toucher('groupee-bl-d3');
+    await saisir('groupee-numero', '28');
+    await saisir('groupee-d1-0-0', '800000');
+    await saisir('groupee-d1-0-5', '200000');
+    await saisir('groupee-d1-1-0', '800 000');
+    // Un BL sans montant bloque la facture.
+    await toucher('groupee-save');
+    expect(find.textContaining('BL-d2'), findsWidgets);
+    expect(backend.facturesGroupees, isEmpty);
+    await tester.tap(find.text('Compris'));
+    await tester.pumpAndSettle();
+    await saisir('groupee-d2-0-0', '500000');
+    await toucher('groupee-save');
+
+    final f = backend.facturesGroupees.single;
+    expect(f.dossierIds, ['d1', 'd2']);
+    final d1 = backend.dossiers.first;
+    expect(d1.factureClient.reference, '28-01');
+    expect(d1.soldeClient, 1800000);
+    expect(d1.factureClient.lignes.first.avanceCamion, 200000);
+    expect(backend.dossiers[2].estFacture, isFalse);
+    // Détaillée : trois conteneurs. Regroupée : une ligne par client.
+    final grille = find.byWidgetPredicate((w) => w is ErpGrid).last;
+    Finder dans(String t) =>
+        find.descendant(of: grille, matching: find.text(t));
+    expect(dans('Client A'), findsNWidgets(2));
+    expect(dans('AB 77'), findsOneWidget);
+    await toucher('groupee-vue-true');
+    expect(dans('Client A'), findsOneWidget);
+    expect(dans('2X40'), findsOneWidget);
+    await toucher('groupee-print');
+    expect(find.byKey(const ValueKey('facture-client-b')), findsOneWidget);
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Containers are tracked from the telex to the empty return', (
     WidgetTester tester,
   ) async {

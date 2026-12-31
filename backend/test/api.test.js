@@ -1163,6 +1163,89 @@ test('the cash desks collect invoices, pay vouchers, transfer and close the day'
   assert.ok(!cp.body.some((l) => l.compte === '571001' && l.debit === 200000));
 });
 
+test('a grouped invoice validates the client invoice of several dossiers at once', async () => {
+  const creer = async (id) => {
+    const factures = Object.fromEntries(
+      [['client', 'FC'], ['provider', 'FP'], ['forwarder', 'FT'], ['carrier', 'FTR']].map(([k, p]) => [
+        k,
+        { ...emptyInvoice(id, k, p), reference: `${p}-${id}` },
+      ]),
+    );
+    const { status, body } = await call('PUT', `/dossiers/${id}`, dossierBody({
+      numDossier: id, numBL: `BL-${id}`, factures,
+      conteneurs: [{ numero: `${id}-TC`, type: '40 pieds', marchandise: 'Riz' }],
+    }));
+    assert.equal(status, 200);
+    return body.version;
+  };
+  const versions = { g1: await creer('g1'), g2: await creer('g2') };
+  const ligne = (id, frais) => ({
+    numeroConteneur: `${id}-TC`, typeConteneur: '40 pieds', marchandise: 'Riz', plaqueVehicule: 'AB 1',
+    fraisTransit: 0, surestariesMagasinage: 0, fraisPeage: 0, volumePoids: 0, autresFrais: 0, avanceCamion: 0, ...frais,
+  });
+  const facture = (overrides = {}) => ({
+    reference: '28', societeId: 'client-1', dateEmission: '15/11/2026', observations: '', version: 0,
+    dossiers: [
+      { dossierId: 'g1', version: versions.g1, lignes: [ligne('g1', { fraisTransit: 800000, avanceCamion: 200000 })] },
+      { dossierId: 'g2', version: versions.g2, lignes: [ligne('g2', { fraisTransit: 500000, fraisPeage: 7000 })] },
+    ],
+    ...overrides,
+  });
+  const lire = async () => (await call('GET', '/donnees')).body;
+
+  // Un seul BL en erreur : aucun dossier n'est facturé.
+  const incomplet = facture();
+  incomplet.dossiers[1].lignes = [ligne('g2', {})];
+  assert.equal((await call('PUT', '/factures-groupees/fg1', incomplet)).status, 400);
+  let donnees = await lire();
+  assert.equal(donnees.facturesGroupees.length, 0);
+  assert.equal(donnees.dossiers.find((d) => d.id === 'g1').factures.client.statut, 'Brouillon');
+
+  const saved = await call('PUT', '/factures-groupees/fg1', facture());
+  assert.equal(saved.status, 200);
+  donnees = await lire();
+  assert.deepEqual(donnees.facturesGroupees[0].dossierIds, ['g1', 'g2']);
+  const g1 = donnees.dossiers.find((d) => d.id === 'g1');
+  assert.equal(g1.version, saved.body.dossiers[0].version);
+  assert.deepEqual(
+    [g1.factures.client.reference, g1.factures.client.statut, g1.factures.client.montant],
+    ['28-01', 'Clôturée', 1000000],
+  );
+  assert.equal(g1.factures.client.lignes[0].avanceCamion, 200000);
+  // Les BL déjà facturés, le même numéro ou une version dépassée sont refusés.
+  assert.equal((await call('PUT', '/factures-groupees/fg2', facture({ reference: '29' }))).status, 409);
+  for (const d of saved.body.dossiers) versions[d.id] = d.version;
+  assert.equal((await call('PUT', '/factures-groupees/fg2', facture({ reference: '29' }))).status, 409);
+  assert.equal((await call('PUT', '/factures-groupees/fg2', facture())).status, 409);
+
+  // Correction tant que rien n'est payé.
+  const corrigee = facture({ version: 1 });
+  corrigee.dossiers[1].lignes = [ligne('g2', { fraisTransit: 600000 })];
+  const modifiee = await call('PUT', '/factures-groupees/fg1', corrigee);
+  assert.equal(modifiee.status, 200);
+  for (const d of modifiee.body.dossiers) versions[d.id] = d.version;
+
+  // La comptabilité lit les factures clients comme avant : vente au débit du client.
+  await call('POST', '/comptabilite/mise-a-jour', { du: '01/11/2026', au: '30/11/2026', categories: ['ventes', 'transit'] });
+  const ventes = (await call('GET', '/comptabilite/ecritures?journal=VEN&mois=2026-11')).body;
+  assert.deepEqual(
+    ventes.filter((l) => l.piece.startsWith('28-')).map((l) => [l.piece, l.compte, l.debit, l.credit]),
+    [
+      ['28-01', '411002', 1000000, 0], ['28-01', '706000', 0, 1000000],
+      ['28-02', '411002', 600000, 0], ['28-02', '706000', 0, 600000],
+    ],
+  );
+
+  // Encaissée à la caisse, la facture ne change plus.
+  await call('POST', '/caisse/clotures/annulation', { caisse: 'Principale' });
+  const paye = await call('POST', '/caisse/encaissements', { id: 'rc-g1', dossierId: 'g1', modePaiement: 'Espèces', statut: 'Payé' });
+  assert.equal(paye.status, 200);
+  versions.g1 = (await lire()).dossiers.find((d) => d.id === 'g1').version;
+  const bloquee = await call('PUT', '/factures-groupees/fg1', facture({ version: 2 }));
+  assert.equal(bloquee.status, 409);
+  assert.match(bloquee.body.error, /déjà payé/);
+});
+
 test('containers are tracked: telex, free days, detention and driver calls', async () => {
   const id = 'suivi-1';
   const factures = Object.fromEntries(
