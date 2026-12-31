@@ -370,14 +370,15 @@ class _LoginPageState extends State<LoginPage> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 30,
-                      vertical: 50,
+                      vertical: 30,
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Image.asset(
                           'assets/logo.png',
-                          height: 100,
+                          height: 150,
+                          semanticLabel: 'Sylla Transit Dakar',
                           errorBuilder: (context, error, stackTrace) =>
                               const Icon(
                                 Icons.local_shipping_rounded,
@@ -399,7 +400,7 @@ class _LoginPageState extends State<LoginPage> {
                           "SYLLA TRANSIT & TRANSPORT",
                           style: TextStyle(fontSize: 14, color: Colors.grey),
                         ),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 30),
                         // Le navigateur propose d'enregistrer puis remplit
                         // automatiquement l'identifiant et le mot de passe.
                         AutofillGroup(
@@ -1128,7 +1129,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
             onTap: _openDashboard,
             borderRadius: BorderRadius.circular(8),
             child: Container(
-              width: 54,
+              width: 84,
               height: 48,
               margin: const EdgeInsets.only(left: 10, right: 8),
               padding: const EdgeInsets.all(3),
@@ -1138,8 +1139,9 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
               ),
               child: Image.asset(
                 key: const ValueKey('header-stt-logo'),
-                'assets/logo.png',
+                'assets/logo_menu.png',
                 fit: BoxFit.contain,
+                filterQuality: FilterQuality.medium,
                 errorBuilder: (context, error, stackTrace) => const Icon(
                   Icons.local_shipping_rounded,
                   color: Color(0xFF18334F),
@@ -1387,14 +1389,18 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
               child: Row(
                 children: [
                   Container(
-                    width: 60,
-                    height: 54,
+                    width: 100,
+                    height: 58,
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(9),
                     ),
-                    child: Image.asset('assets/logo.png', fit: BoxFit.contain),
+                    child: Image.asset(
+                      'assets/logo_menu.png',
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.medium,
+                    ),
                   ),
                   const SizedBox(width: 14),
                   const Expanded(
