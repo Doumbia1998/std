@@ -938,6 +938,14 @@ class BonCaisse {
   String auteur;
   String dateSaisie;
   int version;
+  // Visa du responsable, puis validation, avant le paiement ('' : pas encore).
+  String viseLe;
+  String visePar;
+  String valideLe;
+  String validePar;
+  String refuseLe;
+  String refusePar;
+  String refuseMotif;
 
   static const fraisCamion = 'Frais camion';
   static const depenseAdministrative = 'Dépense administrative';
@@ -956,13 +964,38 @@ class BonCaisse {
     this.auteur = '',
     this.dateSaisie = '',
     this.version = 0,
+    this.viseLe = '',
+    this.visePar = '',
+    this.valideLe = '',
+    this.validePar = '',
+    this.refuseLe = '',
+    this.refusePar = '',
+    this.refuseMotif = '',
   }) : lignes = lignes ?? [];
+
+  bool get estVise => viseLe.isNotEmpty;
+  bool get estValide => valideLe.isNotEmpty;
+  bool get estRefuse => refuseLe.isNotEmpty;
 
   String get reference =>
       numero == 0 ? 'BC-…' : 'BC-${numero.toString().padLeft(5, '0')}';
   double get montant => lignes.fold(0, (s, l) => s + l.montant);
   int get nbCamions =>
       lignes.map((l) => l.plaque).where((p) => p.isNotEmpty).toSet().length;
+}
+
+// Personnes choisies par la Direction pour viser et valider les bons ('' : la
+// Direction elle-même).
+class VisaParametres {
+  final String visaFraisId;
+  final String visaAdminId;
+  final String validationId;
+
+  const VisaParametres({
+    this.visaFraisId = '',
+    this.visaAdminId = '',
+    this.validationId = '',
+  });
 }
 
 // --- CAISSE : caisse principale (encaissements des clients) et caisse des
@@ -972,6 +1005,8 @@ const caissePrincipale = 'Principale';
 const caisseDepenses = 'Dépenses';
 const roleCaissierPrincipal = 'Caissier Principal';
 const roleCaissierDepenses = 'Caissier Dépenses';
+// Tient les deux caisses et crée les dossiers.
+const roleCaissiere = 'Caissière';
 
 // Pointage d'un encaissement : facture soldée ou paiement partiel.
 const statutPaye = 'Payé';
@@ -979,7 +1014,7 @@ const statutCommencement = 'Commencement';
 
 class CaisseMouvement {
   final String id;
-  // Encaissement, Paiement bon, Approvisionnement ou Reversement.
+  // Encaissement, Paiement bon, Approvisionnement, Reversement ou Alimentation.
   final String type;
   final String date;
   final double montant;
@@ -989,6 +1024,9 @@ class CaisseMouvement {
   final String statutReglement;
   final String modePaiement;
   final String bonId;
+  // Alimentation : caisse qui reçoit l'argent, et d'où il vient.
+  final String caisse;
+  final String provenance;
   // Virement : date et auteur de la réception par la caisse de destination.
   String receptionneLe;
   String receptionnePar;
@@ -1003,6 +1041,8 @@ class CaisseMouvement {
   static const paiementBon = 'Paiement bon';
   static const approvisionnement = 'Approvisionnement';
   static const reversement = 'Reversement';
+  static const alimentation = 'Alimentation';
+  static const provenances = ['Banque', 'Direction', 'Autre'];
 
   CaisseMouvement({
     required this.id,
@@ -1015,6 +1055,8 @@ class CaisseMouvement {
     this.statutReglement = '',
     this.modePaiement = '',
     this.bonId = '',
+    this.caisse = '',
+    this.provenance = '',
     this.receptionneLe = '',
     this.receptionnePar = '',
     this.imputeLe = '',
@@ -1089,6 +1131,8 @@ List<CaisseEvenement> evenementsCaisse(
         events.add(CaisseEvenement(m, m.date, m.montant, 0));
       case CaisseMouvement.paiementBon when !principale:
         events.add(CaisseEvenement(m, m.date, 0, m.montant));
+      case CaisseMouvement.alimentation when m.caisse == caisse:
+        events.add(CaisseEvenement(m, m.date, m.montant, 0));
       case CaisseMouvement.approvisionnement || CaisseMouvement.reversement:
         if (m.caisseSource == caisse) {
           events.add(CaisseEvenement(m, m.date, 0, m.montant));

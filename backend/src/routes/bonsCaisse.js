@@ -1,6 +1,6 @@
 const express = require('express');
 const { withTransaction } = require('../db');
-const { badRequest, conflict, notFound } = require('../errors');
+const { badRequest, conflict, forbidden, notFound } = require('../errors');
 const { requireModule } = require('../auth');
 const {
   text,
@@ -8,16 +8,44 @@ const {
   amount,
   integer,
   list,
+  oneOf,
   frDateToSql,
   sqlDateToFr,
 } = require('../format');
 
 const CATEGORIES = ['Frais camion', 'Dépense administrative'];
 const PROPRIETAIRES = ['', 'Transporteur', 'STT'];
-const MODULES = ['Dépenses & Frais', 'Transport', 'Comptabilité'];
+const MODULE = 'Dépenses & Frais';
+const DIRECTION = ['Administrateur', 'Direction', 'Gérant'];
+const MODULES = [MODULE, 'Transport', 'Comptabilité'];
 const round = (value) => Math.round(value * 100) / 100;
 const saisieSql = (column) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'DD/MM/YYYY HH24:MI')`;
+
+// État du visa et de la validation d'un bon.
+const visaJson = (b) => ({
+  viseLe: sqlDateToFr(b.vise_le),
+  visePar: b.vise_par,
+  valideLe: sqlDateToFr(b.valide_le),
+  validePar: b.valide_par,
+  refuseLe: sqlDateToFr(b.refuse_le),
+  refusePar: b.refuse_par,
+  refuseMotif: b.refuse_motif,
+});
+
+const parametresJson = (r) => ({
+  visaFraisId: r.visa_frais_id ?? '',
+  visaAdminId: r.visa_admin_id ?? '',
+  validationId: r.validation_id ?? '',
+});
+
+async function loadVisaBons(db) {
+  const [parametres, agents] = await Promise.all([
+    db.query('SELECT * FROM bons_caisse_parametres'),
+    db.query('SELECT id, nom, modules FROM utilisateurs WHERE $1 = ANY (modules) ORDER BY lower(nom)', [MODULE]),
+  ]);
+  return { parametres: parametresJson(parametres.rows[0]), agents: agents.rows };
+}
 
 async function loadBonsCaisse(db) {
   const [bons, lignes] = await Promise.all([
@@ -43,6 +71,7 @@ async function loadBonsCaisse(db) {
     auteur: b.auteur,
     dateSaisie: b.saisie,
     version: b.version,
+    ...visaJson(b),
     lignes: (lignesBy.get(b.id) ?? []).map((l) => ({
       dossierId: l.dossier_id ?? '',
       plaque: l.plaque,
@@ -136,6 +165,9 @@ async function saveBon(client, id, bon, user) {
     ({ rows: [saved] } = await client.query(
       `UPDATE bons_caisse SET categorie = $2, date = $3, code_journal = $4, beneficiaire = $5,
          motif = $6, reference_manuelle = $7, observations = $8, montant = $9,
+         -- Un bon modifié doit être visé et validé de nouveau.
+         vise_le = NULL, vise_par = '', valide_le = NULL, valide_par = '',
+         refuse_le = NULL, refuse_par = '', refuse_motif = '',
          version = version + 1, modifie_le = now()
        WHERE id = $1 RETURNING version, numero`,
       [id, bon.categorie, bon.date, bon.codeJournal, bon.beneficiaire, bon.motif,
@@ -169,6 +201,66 @@ async function saveBon(client, id, bon, user) {
   };
 }
 
+// Visa du responsable, puis validation. La Direction peut toujours agir à la
+// place de la personne choisie.
+async function viserBon(client, id, b, user) {
+  const action = oneOf(b, 'action', ['viser', 'valider', 'refuser']);
+  const motif = text(b, 'motif', { max: 500 });
+  const { rows: [bon] } = await client.query('SELECT * FROM bons_caisse WHERE id = $1 FOR UPDATE', [id]);
+  if (!bon) throw notFound('Bon de caisse introuvable.');
+  await refuserSiPaye(client, id);
+  if (bon.version !== integer(b, 'version')) {
+    throw conflict('Ce bon de caisse a été modifié par un autre utilisateur. Rechargez la page.');
+  }
+  const { rows: [p] } = await client.query('SELECT * FROM bons_caisse_parametres');
+  const direction = DIRECTION.includes(user.role);
+  const peutViser =
+    direction || user.id === (bon.categorie === 'Frais camion' ? p.visa_frais_id : p.visa_admin_id);
+  const peutValider = direction || user.id === p.validation_id;
+  let set;
+  if (action === 'viser') {
+    if (!peutViser) throw forbidden('Vous n’êtes pas la personne choisie pour viser ce bon.');
+    if (bon.vise_le) throw conflict('Ce bon est déjà visé.');
+    set = "vise_le = $2, vise_par = $3, refuse_le = NULL, refuse_par = '', refuse_motif = ''";
+  } else if (action === 'valider') {
+    if (!peutValider) throw forbidden('Vous n’êtes pas la personne choisie pour valider ce bon.');
+    if (!bon.vise_le) throw conflict('Ce bon doit d’abord être visé.');
+    if (bon.valide_le) throw conflict('Ce bon est déjà validé.');
+    set = 'valide_le = $2, valide_par = $3';
+  } else {
+    // Après la validation, seule la personne qui valide peut encore refuser.
+    if (!(peutValider || (peutViser && !bon.valide_le))) {
+      throw forbidden('Vous ne pouvez pas refuser ce bon.');
+    }
+    if (!motif) throw badRequest('Le motif du refus est obligatoire.');
+    set = `refuse_le = $2, refuse_par = $3, refuse_motif = $4,
+       vise_le = NULL, vise_par = '', valide_le = NULL, valide_par = ''`;
+  }
+  const { rows: [saved] } = await client.query(
+    `UPDATE bons_caisse SET ${set}, version = version + 1, modifie_le = now() WHERE id = $1 RETURNING *`,
+    [id, new Date().toISOString().slice(0, 10), user.nom, ...(action === 'refuser' ? [motif] : [])],
+  );
+  return { version: saved.version, ...visaJson(saved) };
+}
+
+async function saveParametres(client, b, user) {
+  if (!DIRECTION.includes(user.role)) throw forbidden('Réservé à la Direction.');
+  const ids = ['visaFraisId', 'visaAdminId', 'validationId'].map((k) => optionalRef(b, k));
+  const { rows } = await client.query(
+    'SELECT id FROM utilisateurs WHERE id = ANY ($1::text[]) AND $2 = ANY (modules)',
+    [ids.filter(Boolean), MODULE],
+  );
+  if (ids.some((id) => id && !rows.some((r) => r.id === id))) {
+    throw badRequest(`Cette personne n’a pas accès au module « ${MODULE} ».`);
+  }
+  const { rows: [saved] } = await client.query(
+    `UPDATE bons_caisse_parametres SET visa_frais_id = $1, visa_admin_id = $2, validation_id = $3
+     RETURNING *`,
+    ids,
+  );
+  return parametresJson(saved);
+}
+
 function bonsCaisseRouter(pool) {
   const router = express.Router();
 
@@ -177,6 +269,23 @@ function bonsCaisseRouter(pool) {
       const id = text(req.params, 'id', { required: true, max: 120 });
       const bon = parseBon(req.body ?? {});
       res.json(await withTransaction(pool, (client) => saveBon(client, id, bon, req.user)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/bons-caisse/:id/visa', requireModule(MODULE), async (req, res, next) => {
+    try {
+      const id = text(req.params, 'id', { required: true, max: 120 });
+      res.json(await withTransaction(pool, (client) => viserBon(client, id, req.body ?? {}, req.user)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put('/visa-bons/parametres', requireModule(MODULE), async (req, res, next) => {
+    try {
+      res.json(await withTransaction(pool, (client) => saveParametres(client, req.body ?? {}, req.user)));
     } catch (error) {
       next(error);
     }
@@ -197,4 +306,4 @@ function bonsCaisseRouter(pool) {
   return router;
 }
 
-module.exports = { bonsCaisseRouter, loadBonsCaisse };
+module.exports = { bonsCaisseRouter, loadBonsCaisse, loadVisaBons };

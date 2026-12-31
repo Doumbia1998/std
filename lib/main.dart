@@ -23,6 +23,7 @@ export 'models.dart';
 
 part 'pages/balance_comptes_page.dart';
 part 'pages/caisse_page.dart';
+part 'pages/visa_bons_page.dart';
 part 'pages/client_historique_page.dart';
 part 'pages/comptabilite_pages.dart';
 part 'pages/dossier_dialogs.dart';
@@ -148,6 +149,8 @@ final List<SuiviConteneur> _suiviConteneurs = [];
 final List<SuiviAppel> _suiviAppels = [];
 final List<FactureGroupee> _facturesGroupees = [];
 final List<AgentVoyage> _agentsSuivi = [];
+final List<AgentVoyage> _agentsVisa = [];
+VisaParametres _visaParametres = const VisaParametres();
 SuiviParametres _suiviParametres = const SuiviParametres();
 CaisseParametres _caisseParametres = CaisseParametres();
 
@@ -208,6 +211,10 @@ void _loadErpData(ErpData data) {
     ..clear()
     ..addAll(data.suiviDossiers);
   _suiviParametres = data.suiviParametres;
+  _visaParametres = data.visaParametres;
+  _agentsVisa
+    ..clear()
+    ..addAll(data.agentsVisa);
   _agentsSuivi
     ..clear()
     ..addAll(data.agentsSuivi);
@@ -799,6 +806,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         'Dépenses administratives',
         Icons.account_balance_wallet_rounded,
       ),
+      ErpMenuItem('Visa des bons', Icons.approval_rounded),
       ErpMenuItem('Types de frais', Icons.category_rounded),
     ]),
     ErpModule('Caisse', Icons.point_of_sale_rounded, [
@@ -1118,6 +1126,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         return CaisseEncaissementPage();
       case 'Caisse Dépenses':
         return CaisseDepensesPage();
+      case 'Visa des bons':
+        return const VisaBonsPage();
       case 'Relevé de Caisse':
         return ReleveCaissePage();
       case 'Control des Caisses':
@@ -1151,6 +1161,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     final voyageAlerts = [
       if (widget.authorizedModules.contains(_moduleSuivi))
         ..._suiviNotifications(),
+      if (!agentOnly) ..._visaNotifications(widget.authorizedModules),
       for (final module in fraisParModuleVoyage.keys)
         if (widget.authorizedModules.contains(module))
           ..._voyageNotifications(module),
@@ -1818,6 +1829,7 @@ class _ErpUserFormDialogState extends State<_ErpUserFormDialog> {
     'Agent Frontière',
     'Agent Bureau DD',
     'Agent Enquête',
+    roleCaissiere,
     roleCaissierPrincipal,
     roleCaissierDepenses,
   ];
@@ -1853,6 +1865,8 @@ class _ErpUserFormDialogState extends State<_ErpUserFormDialog> {
         return {'Recouvrement'};
       case 'Comptable':
         return {'Comptabilité', 'Recouvrement', 'Dépenses & Frais', 'Caisse'};
+      case roleCaissiere:
+        return {'Dossier', 'Dépenses & Frais', 'Caisse'};
       case roleCaissierPrincipal:
       case roleCaissierDepenses:
         return {'Caisse'};

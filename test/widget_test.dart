@@ -2167,7 +2167,41 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('bon-search-go')));
     await tester.pumpAndSettle();
-    expect(find.text('Mission Kayes', findRichText: true), findsWidgets);
+    expect(find.textContaining('Mission Kayes'), findsWidgets);
+    // Pas de paiement avant le visa et la validation.
+    expect(find.byKey(const ValueKey('bon-pay')), findsNothing);
+    expect(find.byKey(const ValueKey('bon-non-valide')), findsOneWidget);
+    Future<void> toucher(String key) async {
+      await tester.ensureVisible(find.byKey(ValueKey(key)));
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.byTooltip('Dépenses & Frais'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Visa des bons').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('BC-00001').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await toucher('visa-refuser');
+    await tester.enterText(find.byKey(const ValueKey('visa-motif')), 'Erreur');
+    await tester.pumpAndSettle();
+    await toucher('visa-refus-confirm');
+    expect(backend.bonsCaisse.single.refuseMotif, 'Erreur');
+    await toucher('visa-viser');
+    await toucher('visa-valider');
+    expect(backend.bonsCaisse.single.estValide, isTrue);
+    expect(find.text('Validé, à payer (1)'), findsOneWidget);
+    await open('Caisse Dépenses');
+    await tester.enterText(
+      find.byKey(const ValueKey('bon-search')),
+      'BC-00001',
+    );
+    await tester.tap(find.byKey(const ValueKey('bon-search-go')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('bon-pay')));
     await tester.tap(find.byKey(const ValueKey('bon-pay')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('bon-pay-confirm')));
@@ -2179,8 +2213,7 @@ void main() {
     expect(soldeCaisse(caisseDepenses, backend.caisseMouvements), 40000);
 
     // Reversement du reliquat : il entre directement dans la caisse principale.
-    await tester.tap(find.byKey(const ValueKey('caisse-reversement')));
-    await tester.pumpAndSettle();
+    await toucher('caisse-reversement');
     await tester.tap(find.byKey(const ValueKey('virement-save')));
     await tester.pumpAndSettle();
     expect(soldeCaisse(caisseDepenses, backend.caisseMouvements), 0);
@@ -2212,6 +2245,25 @@ void main() {
     expect(cloture.caisse, caissePrincipale);
     expect(cloture.solde, 190000);
     expect(find.byKey(const ValueKey('caisse-cloture')), findsNothing);
+
+    // Après l'arrêt, la caisse est alimentée pour le lendemain.
+    await open('Caisse Encaissement');
+    await toucher('caisse-alimenter');
+    await tester.enterText(
+      find.byKey(const ValueKey('alimentation-montant')),
+      '25000',
+    );
+    await tester.pumpAndSettle();
+    await toucher('alimentation-save');
+    final fond = backend.caisseMouvements.last;
+    expect(fond.provenance, 'Banque');
+    expect(fond.date, isNot(cloture.date));
+    expect(soldeCaisse(caissePrincipale, backend.caisseMouvements), 215000);
+    await toucher('alimentation-annuler-${fond.recu}');
+    await tester.tap(find.text('Annuler l’alimentation'));
+    await tester.pumpAndSettle();
+    expect(soldeCaisse(caissePrincipale, backend.caisseMouvements), 190000);
+    await open('Relevé de Caisse');
 
     // L'administrateur déclôture une caisse clôturée par erreur.
     await tester.tap(find.byKey(const ValueKey('caisse-decloture')));

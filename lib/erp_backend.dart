@@ -45,6 +45,8 @@ class ErpData {
   final List<SuiviAppel> suiviAppels;
   final List<FactureGroupee> facturesGroupees;
   final SuiviParametres suiviParametres;
+  final VisaParametres visaParametres;
+  final List<AgentVoyage> agentsVisa;
   final List<AgentVoyage> agentsSuivi;
 
   const ErpData({
@@ -72,6 +74,8 @@ class ErpData {
     this.suiviAppels = const [],
     this.facturesGroupees = const [],
     this.suiviParametres = const SuiviParametres(),
+    this.visaParametres = const VisaParametres(),
+    this.agentsVisa = const [],
     this.agentsSuivi = const [],
   });
 }
@@ -248,6 +252,9 @@ abstract class ErpBackend {
   // Bons de caisse (frais des camions, dépenses administratives).
   Future<void> saveBonCaisse(BonCaisse bon);
   Future<void> deleteBonCaisse(BonCaisse bon);
+  // action : viser, valider ou refuser (avec un motif).
+  Future<void> viserBonCaisse(BonCaisse bon, String action, {String motif});
+  Future<void> saveVisaParametres(VisaParametres parametres);
 
   // Caisse : journaux des caisses (Direction), encaissements des clients,
   // paiement des bons, virements entre caisses et clôture du jour.
@@ -265,6 +272,13 @@ abstract class ErpBackend {
     required String type,
     required double montant,
     String observations = '',
+  });
+  // Argent de la banque ou de la direction ; reçu de caisse numéroté.
+  Future<CaisseMouvement> alimenterCaisse({
+    required String caisse,
+    required double montant,
+    required String provenance,
+    String observations,
   });
   Future<void> receptionnerVirement(CaisseMouvement virement);
   // Retire aussi le règlement client du dossier pour un encaissement.
@@ -454,6 +468,13 @@ class HttpErpBackend implements ErpBackend {
         for (final f in json['facturesGroupees'] as List? ?? const [])
           factureGroupeeFromJson(f as Map<String, dynamic>),
       ],
+      visaParametres: visaParametresFromJson(
+        (json['visaBons'] as Map?)?['parametres'] as Map<String, dynamic>?,
+      ),
+      agentsVisa: (((json['visaBons'] as Map?)?['agents'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map(agentVoyageFromJson)
+          .toList(),
       suiviParametres: suiviParametresFromJson(
         (json['suivi'] as Map?)?['parametres'] as Map<String, dynamic>?,
       ),
@@ -771,6 +792,38 @@ class HttpErpBackend implements ErpBackend {
       _send('DELETE', '/bons-caisse/${_segment(bon.id)}');
 
   @override
+  Future<void> viserBonCaisse(
+    BonCaisse bon,
+    String action, {
+    String motif = '',
+  }) async {
+    final r =
+        await _send('POST', '/bons-caisse/${_segment(bon.id)}/visa', {
+              'action': action,
+              'motif': motif,
+              'version': bon.version,
+            })
+            as Map<String, dynamic>;
+    bon
+      ..version = (r['version'] as num).toInt()
+      ..viseLe = r['viseLe'] as String
+      ..visePar = r['visePar'] as String
+      ..valideLe = r['valideLe'] as String
+      ..validePar = r['validePar'] as String
+      ..refuseLe = r['refuseLe'] as String
+      ..refusePar = r['refusePar'] as String
+      ..refuseMotif = r['refuseMotif'] as String;
+  }
+
+  @override
+  Future<void> saveVisaParametres(VisaParametres parametres) =>
+      _send('PUT', '/visa-bons/parametres', {
+        'visaFraisId': parametres.visaFraisId,
+        'visaAdminId': parametres.visaAdminId,
+        'validationId': parametres.validationId,
+      });
+
+  @override
   Future<void> saveCaisseParametres(CaisseParametres parametres) => _send(
     'PUT',
     '/caisse/parametres',
@@ -827,6 +880,25 @@ class HttpErpBackend implements ErpBackend {
               'id': newLocalId('vir'),
               'type': type,
               'montant': montant,
+              'observations': observations,
+            })
+            as Map<String, dynamic>;
+    return caisseMouvementFromJson(result['mouvement'] as Map<String, dynamic>);
+  }
+
+  @override
+  Future<CaisseMouvement> alimenterCaisse({
+    required String caisse,
+    required double montant,
+    required String provenance,
+    String observations = '',
+  }) async {
+    final result =
+        await _send('POST', '/caisse/alimentations', {
+              'id': newLocalId('al'),
+              'caisse': caisse,
+              'montant': montant,
+              'provenance': provenance,
               'observations': observations,
             })
             as Map<String, dynamic>;
@@ -1126,6 +1198,8 @@ class MemoryErpBackend implements ErpBackend {
   final List<FactureGroupee> facturesGroupees = [];
   final List<AgentVoyage> agentsSuivi = [];
   SuiviParametres suiviParametres = const SuiviParametres();
+  VisaParametres visaParametres = const VisaParametres();
+  final List<AgentVoyage> agentsVisa = [];
   final CaisseParametres caisseParametres = CaisseParametres();
   final Map<String, String> photosT1 = {};
   final Map<String, String> _passwords = {};
@@ -1212,6 +1286,8 @@ class MemoryErpBackend implements ErpBackend {
       facturesGroupees: [...facturesGroupees],
       agentsSuivi: [...agentsSuivi],
       suiviParametres: suiviParametres,
+      visaParametres: visaParametres,
+      agentsVisa: [...agentsVisa],
       caisseParametres: CaisseParametres(
         principale: caisseParametres.principale,
         depenses: caisseParametres.depenses,
@@ -1593,6 +1669,35 @@ class MemoryErpBackend implements ErpBackend {
     bonsCaisse.removeWhere((b) => b.id == bon.id);
   }
 
+  @override
+  Future<void> viserBonCaisse(
+    BonCaisse bon,
+    String action, {
+    String motif = '',
+  }) async {
+    final nom = _user?.name ?? 'Administrateur';
+    final refus = action == 'refuser';
+    bon.version += 1;
+    if (action == 'valider') {
+      bon
+        ..valideLe = _todayFr
+        ..validePar = nom;
+      return;
+    }
+    bon
+      ..viseLe = refus ? '' : _todayFr
+      ..visePar = refus ? '' : nom
+      ..valideLe = ''
+      ..validePar = ''
+      ..refuseLe = refus ? _todayFr : ''
+      ..refusePar = refus ? nom : ''
+      ..refuseMotif = motif;
+  }
+
+  @override
+  Future<void> saveVisaParametres(VisaParametres parametres) async =>
+      visaParametres = parametres;
+
   static String get _todayFr => DateFormat('dd/MM/yyyy').format(DateTime.now());
 
   void _verifierCaisse(String caisse) {
@@ -1620,11 +1725,16 @@ class MemoryErpBackend implements ErpBackend {
     String modePaiement = '',
     String bonId = '',
     String observations = '',
+    String caisse = '',
+    String provenance = '',
+    String? date,
   }) {
     final m = CaisseMouvement(
       id: newLocalId('cm'),
       type: type,
-      date: _todayFr,
+      date: date ?? _todayFr,
+      caisse: caisse,
+      provenance: provenance,
       montant: montant,
       recuNumero: recuNumero,
       dossierId: dossierId,
@@ -1700,6 +1810,12 @@ class MemoryErpBackend implements ErpBackend {
     if (caisseMouvements.any((m) => m.bonId == bon.id)) {
       throw ErpBackendException('Le bon ${bon.reference} est déjà payé.');
     }
+    if (!bon.estValide) {
+      throw ErpBackendException(
+        'Le bon ${bon.reference} n’est pas encore visé et validé.',
+        status: 409,
+      );
+    }
     if (bon.montant > soldeCaisse(caisseDepenses, caisseMouvements)) {
       throw const ErpBackendException(
         'Solde insuffisant dans la caisse des dépenses.',
@@ -1735,6 +1851,32 @@ class MemoryErpBackend implements ErpBackend {
   }
 
   @override
+  Future<CaisseMouvement> alimenterCaisse({
+    required String caisse,
+    required double montant,
+    required String provenance,
+    String observations = '',
+  }) async {
+    final arret = caisseClotures.any(
+      (c) => c.caisse == caisse && c.date == _todayFr,
+    );
+    return _mouvement(
+      CaisseMouvement.alimentation,
+      montant,
+      caisse: caisse,
+      provenance: provenance,
+      observations: observations,
+      recuNumero:
+          caisseMouvements.fold(0, (m, c) => math.max(m, c.recuNumero)) + 1,
+      date: arret
+          ? DateFormat(
+              'dd/MM/yyyy',
+            ).format(DateTime.now().add(const Duration(days: 1)))
+          : null,
+    );
+  }
+
+  @override
   Future<void> receptionnerVirement(CaisseMouvement virement) async {
     _verifierCaisse(virement.caisseDestination);
     virement
@@ -1750,6 +1892,7 @@ class MemoryErpBackend implements ErpBackend {
     final caisse = switch (mouvement.type) {
       CaisseMouvement.encaissement => caissePrincipale,
       CaisseMouvement.paiementBon => caisseDepenses,
+      CaisseMouvement.alimentation => mouvement.caisse,
       _ => mouvement.caisseSource,
     };
     if (mouvement.estReceptionne ||
