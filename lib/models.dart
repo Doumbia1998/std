@@ -1140,6 +1140,8 @@ class SuiviDossier {
   // Jours gratuits de la compagnie maritime (null : pas encore saisis).
   final int? joursFranchise;
   final String observations;
+  // Personne qui suit le dossier jusqu'au chargement ('' : à attribuer).
+  final String responsableId;
   final int version;
 
   const SuiviDossier({
@@ -1153,6 +1155,7 @@ class SuiviDossier {
     this.dateArrivee = '',
     this.joursFranchise,
     this.observations = '',
+    this.responsableId = '',
     this.version = 0,
   });
 
@@ -1160,6 +1163,15 @@ class SuiviDossier {
   // Un waybill n'attend rien, et le BAD prouve que les documents sont en règle.
   bool get documentsOk =>
       document == DocumentBl.waybill || telexConfirme || badLe.isNotEmpty;
+}
+
+// Qui prend le relais pour facturer, puis pour clôturer ('' : le responsable
+// du dossier continue).
+class SuiviParametres {
+  final String facturationId;
+  final String clotureId;
+
+  const SuiviParametres({this.facturationId = '', this.clotureId = ''});
 }
 
 // Suivi d'un conteneur : chargement du camion et retour du conteneur vide.

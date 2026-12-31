@@ -1323,6 +1323,23 @@ test('containers are tracked: telex, free days, detention and driver calls', asy
   assert.equal(donnees.conteneurs.length, 1);
   assert.equal(donnees.appels[0].reponse, 'Rend demain');
 
+  // Attribution : seulement à une personne qui a accès au suivi ; elle reste
+  // quand le BL est mis à jour ensuite.
+  await call('PUT', '/utilisateurs/mady', {
+    nom: 'Mady', identifiant: 'mady', motDePasse: 'motdepasse-1', role: 'Gestionnaire', modules: ['Suivi logistique'],
+  });
+  assert.equal((await call('PUT', `/suivi/${id}/responsable`, { responsableId: 'inconnu' })).status, 400);
+  const attribue = await call('PUT', `/suivi/${id}/responsable`, { responsableId: 'mady' });
+  assert.equal(attribue.body.responsableId, 'mady');
+  const apres = await call('PUT', `/suivi/${id}`, { ...suivi, version: attribue.body.version });
+  assert.equal(apres.body.responsableId, 'mady');
+  assert.equal((await call('PUT', '/suivi-parametres', { facturationId: 'mady', clotureId: '' })).status, 200);
+  const session = await call('POST', '/auth/connexion', { identifiant: 'mady', motDePasse: 'motdepasse-1' });
+  assert.equal((await call('PUT', '/suivi-parametres', { clotureId: 'mady' }, session.body.jeton)).status, 403);
+  const reglages = (await call('GET', '/donnees', undefined, session.body.jeton)).body.suivi;
+  assert.deepEqual(reglages.parametres, { facturationId: 'mady', clotureId: '' });
+  assert.ok(reglages.agents.some((a) => a.nom === 'Mady'));
+
   // Sans l'accès au module, pas de saisie.
   await call('PUT', '/utilisateurs/sans-suivi', {
     nom: 'Sans suivi', identifiant: 'sanssuivi', motDePasse: 'motdepasse-1', role: 'Gestionnaire', modules: ['Dossier'],

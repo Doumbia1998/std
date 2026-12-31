@@ -1,10 +1,11 @@
 const express = require('express');
 const { withTransaction } = require('../db');
-const { badRequest, conflict, notFound } = require('../errors');
+const { badRequest, conflict, forbidden, notFound } = require('../errors');
 const { requireModule } = require('../auth');
-const { text, integer, bool, frDateToSql, sqlDateToFr } = require('../format');
+const { text, optionalRef, integer, bool, frDateToSql, sqlDateToFr } = require('../format');
 
 const MODULE = 'Suivi logistique';
+const DIRECTION = ['Administrateur', 'Direction', 'Gérant'];
 const TYPES_DOCUMENT = ['telex', 'original', 'waybill'];
 const saisieSql = (column) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'DD/MM/YYYY HH24:MI')`;
@@ -23,7 +24,13 @@ const dossierJson = (r) => ({
   dateArrivee: sqlDateToFr(r.date_arrivee),
   joursFranchise: r.jours_franchise,
   observations: r.observations,
+  responsableId: r.responsable_id ?? '',
   version: r.version,
+});
+
+const parametresJson = (r) => ({
+  facturationId: r.facturation_id ?? '',
+  clotureId: r.cloture_id ?? '',
 });
 
 const conteneurJson = (r) => ({
@@ -46,15 +53,20 @@ const appelJson = (r) => ({
 });
 
 async function loadSuivi(db) {
-  const [dossiers, conteneurs, appels] = await Promise.all([
+  const [dossiers, conteneurs, appels, parametres, agents] = await Promise.all([
     db.query('SELECT * FROM suivi_dossiers'),
     db.query('SELECT * FROM suivi_conteneurs'),
     db.query(`SELECT *, ${saisieSql('cree_le')} AS saisie FROM suivi_appels ORDER BY id`),
+    db.query('SELECT * FROM suivi_parametres'),
+    // Personnes à qui un dossier peut être attribué (sans données sensibles).
+    db.query('SELECT id, nom, modules FROM utilisateurs WHERE $1 = ANY (modules) ORDER BY lower(nom)', [MODULE]),
   ]);
   return {
     dossiers: dossiers.rows.map(dossierJson),
     conteneurs: conteneurs.rows.map(conteneurJson),
     appels: appels.rows.map(appelJson),
+    parametres: parametresJson(parametres.rows[0]),
+    agents: agents.rows,
   };
 }
 
@@ -193,6 +205,43 @@ async function noterAppel(client, id, numero, b, user) {
   return appelJson(saved);
 }
 
+async function verifierAgent(client, id) {
+  if (!id) return;
+  const { rows } = await client.query(
+    'SELECT 1 FROM utilisateurs WHERE id = $1 AND $2 = ANY (modules)',
+    [id, MODULE],
+  );
+  if (rows.length === 0) throw badRequest('Cette personne n’a pas accès au suivi logistique.');
+}
+
+async function attribuer(client, id, b, user) {
+  const responsable = optionalRef(b, 'responsableId');
+  await verifierAgent(client, responsable);
+  await verrouillerDossier(client, id);
+  const { rows: [saved] } = await client.query(
+    `INSERT INTO suivi_dossiers (dossier_id, responsable_id, modifie_par) VALUES ($1, $2, $3)
+     ON CONFLICT (dossier_id) DO UPDATE SET
+       responsable_id = EXCLUDED.responsable_id, modifie_par = EXCLUDED.modifie_par,
+       version = suivi_dossiers.version + 1, modifie_le = now()
+     RETURNING *`,
+    [id, responsable, user.nom],
+  );
+  return dossierJson(saved);
+}
+
+async function saveParametres(client, b, user) {
+  if (!DIRECTION.includes(user.role)) throw forbidden('Réservé à la Direction.');
+  const facturation = optionalRef(b, 'facturationId');
+  const cloture = optionalRef(b, 'clotureId');
+  await verifierAgent(client, facturation);
+  await verifierAgent(client, cloture);
+  const { rows: [saved] } = await client.query(
+    'UPDATE suivi_parametres SET facturation_id = $1, cloture_id = $2 RETURNING *',
+    [facturation, cloture],
+  );
+  return parametresJson(saved);
+}
+
 function suiviLogistiqueRouter(pool) {
   const router = express.Router();
   const handle = (fn) => async (req, res, next) => {
@@ -208,6 +257,14 @@ function suiviLogistiqueRouter(pool) {
   };
   const allowed = requireModule(MODULE);
   router.put('/suivi/:id', allowed, handle((client, id, _n, b, user) => saveDossier(client, id, b, user)));
+  router.put('/suivi/:id/responsable', allowed, handle((client, id, _n, b, user) => attribuer(client, id, b, user)));
+  router.put('/suivi-parametres', allowed, async (req, res, next) => {
+    try {
+      res.json(await withTransaction(pool, (client) => saveParametres(client, req.body ?? {}, req.user)));
+    } catch (error) {
+      next(error);
+    }
+  });
   router.put('/suivi/:id/conteneurs/:numero', allowed, handle(saveConteneur));
   router.post('/suivi/:id/conteneurs/:numero/appels', allowed, handle(noterAppel));
   return router;

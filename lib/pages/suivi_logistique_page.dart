@@ -31,6 +31,12 @@ DateTime _plusJours(DateTime date, int jours) =>
 String _frDate(DateTime? date) =>
     date == null ? '' : DateFormat('dd/MM/yyyy').format(date);
 
+// Où en est le dossier, donc qui doit agir.
+enum _Etape { suivi, facturation, cloture }
+
+String _nomAgentSuivi(String id) =>
+    _agentsSuivi.where((a) => a.id == id).firstOrNull?.nom ?? '';
+
 // Une ligne du tableau : un conteneur d'un dossier (numéro vide : le BL dont
 // les conteneurs ne sont pas encore numérotés).
 class _SuiviRow {
@@ -44,8 +50,13 @@ class _SuiviRow {
   // n'est pas encore saisi ici.
   final String departFacture;
   final DateTime aujourdhui;
+  // Ligne d'un BL entier, et non d'un conteneur.
+  final bool ligneBl;
+  // Renseignés une fois tous les conteneurs du dossier connus.
+  bool dossierSorti = false;
+  int aRendre = 0;
 
-  const _SuiviRow({
+  _SuiviRow({
     required this.dossier,
     required this.numero,
     required this.conteneur,
@@ -54,6 +65,7 @@ class _SuiviRow {
     required this.appels,
     required this.departFacture,
     required this.aujourdhui,
+    this.ligneBl = false,
   });
 
   String get id => '${dossier.id}|$numero';
@@ -65,7 +77,36 @@ class _SuiviRow {
     suivi.dateChargement.isNotEmpty ? suivi.dateChargement : departFacture,
   );
   DateTime? get retour => _parseFrDate(suivi.dateRetour);
-  bool get estCharge => chargement != null;
+  bool get estCharge => ligneBl ? dossierSorti : chargement != null;
+
+  _Etape get etape => dossier.estFacture
+      ? _Etape.cloture
+      : dossierSorti
+      ? _Etape.facturation
+      : _Etape.suivi;
+
+  // Personne qui a le dossier en main. Sans relais choisi, c'est toujours le
+  // responsable du dossier.
+  String get titulaireId {
+    final relais = switch (etape) {
+      _Etape.suivi => '',
+      _Etape.facturation => _suiviParametres.facturationId,
+      _Etape.cloture => _suiviParametres.clotureId,
+    };
+    return _nomAgentSuivi(relais).isEmpty ? bl.responsableId : relais;
+  }
+
+  String get titulaire => _nomAgentSuivi(titulaireId);
+
+  (String, Color) get aFaire => !dossier.estFacture
+      ? ('À facturer', _suiviOrange)
+      : aRendre > 0
+      ? ('$aRendre conteneur(s) à rendre', _suiviOrange)
+      : dossier.soldeClient > 0
+      ? ('Paiement à recevoir', _suiviOrange)
+      : !dossier.peutCloturer
+      ? ('Fournisseur à régler', _suiviOrange)
+      : ('Prêt à clôturer', _suiviVert);
   bool get estRendu => retour != null;
 
   // Surestaries : arrivée du bateau + jours gratuits de la compagnie.
@@ -229,6 +270,17 @@ List<_SuiviRow> _buildSuivi(DateTime aujourdhui) {
       );
     }
   }
+  final sortis = <String, bool>{};
+  final aRendre = <String, int>{};
+  for (final r in rows) {
+    sortis[r.dossier.id] = (sortis[r.dossier.id] ?? true) && r.estCharge;
+    if (!r.estRendu) aRendre[r.dossier.id] = (aRendre[r.dossier.id] ?? 0) + 1;
+  }
+  for (final r in rows) {
+    r
+      ..dossierSorti = sortis[r.dossier.id]!
+      ..aRendre = aRendre[r.dossier.id] ?? 0;
+  }
   rows.sort((a, b) {
     final byUrgence = a.urgence.compareTo(b.urgence);
     if (byUrgence != 0) return byUrgence;
@@ -239,23 +291,26 @@ List<_SuiviRow> _buildSuivi(DateTime aujourdhui) {
   return rows;
 }
 
-// Une ligne par BL qui a encore au moins un conteneur au port ou en mer, dans
-// l'ordre d'arrivée des bateaux.
+// Une ligne par dossier ouvert, dans l'ordre d'arrivée des bateaux.
 List<_SuiviRow> _suiviParBl(List<_SuiviRow> rows) {
   final parDossier = <String, _SuiviRow>{};
-  for (final r in rows.where((r) => !r.estCharge)) {
+  for (final r in rows.where((r) => !r.dossier.estCloture)) {
     parDossier.putIfAbsent(
       r.dossier.id,
-      () => _SuiviRow(
-        dossier: r.dossier,
-        numero: '',
-        conteneur: null,
-        bl: r.bl,
-        suivi: SuiviConteneur(dossierId: r.dossier.id, numero: ''),
-        appels: const [],
-        departFacture: '',
-        aujourdhui: r.aujourdhui,
-      ),
+      () =>
+          _SuiviRow(
+              dossier: r.dossier,
+              numero: '',
+              conteneur: null,
+              bl: r.bl,
+              suivi: SuiviConteneur(dossierId: r.dossier.id, numero: ''),
+              appels: const [],
+              departFacture: '',
+              aujourdhui: r.aujourdhui,
+              ligneBl: true,
+            )
+            ..dossierSorti = r.dossierSorti
+            ..aRendre = r.aRendre,
     );
   }
   final loin = DateTime(9999);
@@ -268,8 +323,19 @@ List<_SuiviRow> _suiviParBl(List<_SuiviRow> rows) {
 // Alertes de la cloche : délais proches d'abord, puis les télex à confirmer.
 List<(String, IconData, Color)> _suiviNotifications() {
   final rows = _buildSuivi(DateTime.now());
-  final telex = _suiviParBl(rows).where((r) => r.telexARelancer).length;
+  final bls = _suiviParBl(rows);
+  final telex = bls.where((r) => r.telexARelancer).length;
+  final moi = _currentUser?.id ?? '';
+  final aFacturer = bls
+      .where((r) => r.etape == _Etape.facturation && r.titulaireId == moi)
+      .length;
   return [
+    if (moi.isNotEmpty && aFacturer > 0)
+      (
+        '$aFacturer dossier(s) à facturer par vous',
+        Icons.request_quote_rounded,
+        _suiviOrange,
+      ),
     for (final r in rows.where((r) => r.aAppeler))
       (
         'Détention ${r.numero} : ${r.etatDetention.$1} • appeler ${r.suivi.chauffeur} ${r.suivi.telephone}'
@@ -296,6 +362,8 @@ enum _SuiviOnglet {
   dossiersEnCours('Dossiers en cours', _gridAccent),
   dossiersEnAttente('Dossiers en attente', _gridAccent),
   telex('Sans télex ou original', _suiviRouge),
+  aFacturer('À facturer', _suiviOrange),
+  aCloturer('À clôturer', _suiviOrange),
   enCours('Conteneurs en cours', _gridAccent),
   port('Surestaries à surveiller', _suiviOrange),
   appels('Chauffeurs à appeler', _suiviRouge),
@@ -307,11 +375,16 @@ enum _SuiviOnglet {
 
   // Une ligne par BL, sinon une ligne par conteneur.
   bool get parBl =>
-      const {dossiersEnCours, dossiersEnAttente, telex}.contains(this);
+      const {dossiersEnCours, dossiersEnAttente, telex}.contains(this) || apres;
+
+  // Après le chargement : facture, retours et paiements.
+  bool get apres => const {aFacturer, aCloturer}.contains(this);
 
   bool garde(_SuiviRow r) => switch (this) {
-    dossiersEnCours => r.estArrive,
-    dossiersEnAttente => !r.estArrive,
+    dossiersEnCours => !r.estCharge && r.estArrive,
+    dossiersEnAttente => !r.estCharge && !r.estArrive,
+    aFacturer => r.etape == _Etape.facturation,
+    aCloturer => r.etape == _Etape.cloture,
     enCours => !r.estRendu,
     telex => r.telexARelancer,
     port => r.portUrgent,
@@ -331,6 +404,9 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
   _SuiviOnglet _onglet = _SuiviOnglet.dossiersEnCours;
   String _query = '';
   String? _selectedId;
+  // '' : tout le monde.
+  String _personne = '';
+  static const _aAttribuer = '?';
 
   static ErpGridColumn<_SuiviRow> _etat(
     String label,
@@ -362,6 +438,66 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
     sortValue: (r) => r.arrivee ?? DateTime(0),
   );
 
+  static final _responsable = ErpGridColumn<_SuiviRow>(
+    label: 'Responsable',
+    width: 150,
+    value: (r) => r.titulaire.isEmpty ? 'À attribuer' : r.titulaire,
+    builder: (r) => r.titulaire.isEmpty
+        ? const ErpStatusChip('À attribuer', _suiviOrange)
+        : Text(r.titulaire, overflow: TextOverflow.ellipsis),
+  );
+
+  static ErpGridColumn<_SuiviRow> _montant(
+    String label,
+    double Function(TransitDossier) valeur,
+  ) => ErpGridColumn(
+    label: label,
+    width: 130,
+    numeric: true,
+    value: (r) => _amountText(valeur(r.dossier)),
+    sortValue: (r) => valeur(r.dossier),
+  );
+
+  // Dossiers sortis du port : ce qui reste à faire avant la clôture.
+  static final _columnsApres = <ErpGridColumn<_SuiviRow>>[
+    ErpGridColumn(label: 'BL', width: 160, value: (r) => r.dossier.numBL),
+    ErpGridColumn(
+      label: 'Client',
+      width: 190,
+      value: (r) => r.dossier.client.nom,
+    ),
+    ErpGridColumn(label: 'TC', width: 80, value: (r) => r.tc),
+    ErpGridColumn(
+      label: 'À faire',
+      width: 210,
+      value: (r) => r.aFaire.$1,
+      builder: (r) => ErpStatusChip(r.aFaire.$1, r.aFaire.$2),
+    ),
+    _responsable,
+    ErpGridColumn(
+      label: 'Facture',
+      width: 170,
+      value: (r) =>
+          r.dossier.estFacture ? r.dossier.factureClient.reference : '',
+    ),
+    _montant('Facturé', (d) => d.totalFacturesClient),
+    _montant('Réglé', (d) => d.totalReglementsClient),
+    _montant('Reste à payer', (d) => math.max(0, d.soldeClient)),
+    ErpGridColumn(
+      label: 'Conteneurs à rendre',
+      width: 170,
+      numeric: true,
+      value: (r) => '${r.aRendre}',
+      sortValue: (r) => r.aRendre,
+    ),
+    ErpGridColumn(label: 'Nature', width: 200, value: (r) => r.nature),
+    ErpGridColumn(
+      label: 'Dossier',
+      width: 150,
+      value: (r) => r.dossier.numDossier,
+    ),
+  ];
+
   // Mêmes colonnes, dans le même ordre, que le tableau de suivi de l'équipe.
   static final _columnsBl = <ErpGridColumn<_SuiviRow>>[
     ErpGridColumn(
@@ -392,6 +528,7 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
     ErpGridColumn(label: 'TC', width: 80, value: (r) => r.tc),
     _arrivee,
     _situation,
+    _responsable,
     ErpGridColumn(label: 'Précisions', width: 280, value: (r) => r.precisions),
     _etat('Surestaries', (r) => r.etatPort, (r) => r.restePort),
     ErpGridColumn(label: 'Compagnie', width: 140, value: (r) => r.bl.compagnie),
@@ -460,6 +597,7 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
           ? ''
           : '${r.appels.last.date} : ${r.appels.last.reponse}',
     ),
+    _responsable,
     ErpGridColumn(label: 'Compagnie', width: 140, value: (r) => r.bl.compagnie),
     _arrivee,
     ErpGridColumn(
@@ -470,10 +608,18 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
     ),
   ];
 
-  List<ErpGridColumn<_SuiviRow>> get _columns =>
-      _onglet.parBl ? _columnsBl : _columnsConteneur;
+  List<ErpGridColumn<_SuiviRow>> get _columns => _onglet.apres
+      ? _columnsApres
+      : _onglet.parBl
+      ? _columnsBl
+      : _columnsConteneur;
 
   bool _correspond(_SuiviRow r) {
+    if (_personne == _aAttribuer && r.titulaire.isNotEmpty) return false;
+    if (!const {'', _aAttribuer}.contains(_personne) &&
+        r.titulaireId != _personne) {
+      return false;
+    }
     final query = _query.trim().toLowerCase();
     return query.isEmpty ||
         [
@@ -503,8 +649,15 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
             SizedBox(
               height: math.max(460, constraints.maxHeight - 250),
               child: ErpGrid<_SuiviRow>(
-                key: ValueKey(_onglet.parBl ? 'suivi-grid-bl' : 'suivi-grid'),
-                rowColor: (r) => _onglet.parBl && r.bl.badLe.isNotEmpty
+                key: ValueKey(
+                  _onglet.apres
+                      ? 'suivi-grid-apres'
+                      : _onglet.parBl
+                      ? 'suivi-grid-bl'
+                      : 'suivi-grid',
+                ),
+                rowColor: (r) =>
+                    _onglet.parBl && !_onglet.apres && r.bl.badLe.isNotEmpty
                     ? const Color(0xFFE2F0D9)
                     : null,
                 columns: _columns,
@@ -563,6 +716,19 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
         onPressed: selected == null ? null : () => _modifier(selected),
       ),
       ErpActionButton(
+        key: const ValueKey('suivi-attribuer'),
+        label: 'Attribuer',
+        icon: Icons.assignment_ind_rounded,
+        onPressed: selected == null ? null : () => _attribuer(selected),
+      ),
+      if (_isDirectionUser)
+        ErpActionButton(
+          key: const ValueKey('suivi-relais'),
+          label: 'Relais',
+          icon: Icons.sync_alt_rounded,
+          onPressed: _reglerRelais,
+        ),
+      ErpActionButton(
         key: const ValueKey('suivi-appel'),
         label: 'Noter un appel',
         icon: Icons.phone_in_talk_rounded,
@@ -578,6 +744,31 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
           baseName: 'suivi_logistique',
           columns: _columns,
           rows: rows,
+        ),
+      ),
+      SizedBox(
+        width: 210,
+        child: DropdownButtonFormField<String>(
+          key: const ValueKey('suivi-personne'),
+          initialValue: _personne,
+          isExpanded: true,
+          decoration: _inputDecoration('Responsable'),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('Tous')),
+            const DropdownMenuItem(
+              value: _aAttribuer,
+              child: Text('À attribuer'),
+            ),
+            for (final a in _agentsSuivi)
+              DropdownMenuItem(
+                value: a.id,
+                child: Text(
+                  a.id == _currentUser?.id ? '${a.nom} (moi)' : a.nom,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: (v) => setState(() => _personne = v ?? ''),
         ),
       ),
       SizedBox(
@@ -615,6 +806,62 @@ class _SuiviLogistiquePageState extends State<SuiviLogistiquePage> {
         ),
     ],
   );
+
+  Future<void> _attribuer(_SuiviRow r) async {
+    final choix = await showDialog<String>(
+      context: context,
+      builder: (_) => SimpleDialog(
+        title: Text('Attribuer le BL ${r.dossier.numBL}'),
+        children: [
+          if (_agentsSuivi.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                'Donnez d’abord l’accès « Suivi logistique » à votre équipe dans Gestion utilisateur.',
+              ),
+            ),
+          for (final (id, nom) in [
+            for (final a in _agentsSuivi) (a.id, a.nom),
+            if (r.bl.responsableId.isNotEmpty) ('', 'Personne'),
+          ])
+            SimpleDialogOption(
+              key: ValueKey('suivi-agent-$id'),
+              onPressed: () => Navigator.pop(context, id),
+              child: ListTile(
+                leading: Icon(
+                  id.isEmpty ? Icons.person_off_outlined : Icons.person_rounded,
+                ),
+                title: Text(nom),
+                trailing: id == r.bl.responsableId
+                    ? const Icon(Icons.check_rounded, color: _suiviVert)
+                    : null,
+              ),
+            ),
+        ],
+      ),
+    );
+    if (choix == null || choix == r.bl.responsableId || !mounted) return;
+    final saved = await _persist(
+      context,
+      () async => _remplacerSuiviDossier(
+        await erpBackend.attribuerDossier(r.bl, choix),
+      ),
+    );
+    if (saved && mounted) setState(() {});
+  }
+
+  Future<void> _reglerRelais() async {
+    final choix = await showDialog<SuiviParametres>(
+      context: context,
+      builder: (_) => const _RelaisDialog(),
+    );
+    if (choix == null || !mounted) return;
+    final saved = await _persist(
+      context,
+      () => erpBackend.saveSuiviParametres(choix),
+    );
+    if (saved && mounted) setState(() => _suiviParametres = choix);
+  }
 
   Future<void> _confirmerTelex(_SuiviRow r) async {
     // « En attente des 2 autres originaux » : à relire avant de confirmer.
@@ -661,6 +908,86 @@ void _remplacerSuiviDossier(SuiviDossier s) => _suiviDossiers
 void _remplacerSuiviConteneur(SuiviConteneur s) => _suiviConteneurs
   ..removeWhere((e) => e.dossierId == s.dossierId && e.numero == s.numero)
   ..add(s);
+
+// Qui prend le dossier pour la facture, puis pour la clôture.
+class _RelaisDialog extends StatefulWidget {
+  const _RelaisDialog();
+
+  @override
+  State<_RelaisDialog> createState() => _RelaisDialogState();
+}
+
+class _RelaisDialogState extends State<_RelaisDialog> {
+  String _facturation = _connu(_suiviParametres.facturationId);
+  String _cloture = _connu(_suiviParametres.clotureId);
+
+  static String _connu(String id) => _nomAgentSuivi(id).isEmpty ? '' : id;
+
+  Widget _choix(
+    String key,
+    String label,
+    String value,
+    ValueChanged<String> onChanged,
+  ) => DropdownButtonFormField<String>(
+    key: ValueKey(key),
+    initialValue: value,
+    isExpanded: true,
+    decoration: _inputDecoration(label),
+    items: [
+      const DropdownMenuItem(
+        value: '',
+        child: Text('Le responsable du dossier'),
+      ),
+      for (final a in _agentsSuivi)
+        DropdownMenuItem(value: a.id, child: Text(a.nom)),
+    ],
+    onChanged: (v) => onChanged(v ?? ''),
+  );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Relais entre les personnes'),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Le dossier passe tout seul à la personne choisie, une fois les conteneurs chargés, puis une fois la facture faite.',
+          ),
+          const SizedBox(height: 18),
+          _choix(
+            'relais-facturation',
+            'Fait la facture',
+            _facturation,
+            (v) => _facturation = v,
+          ),
+          const SizedBox(height: 14),
+          _choix(
+            'relais-cloture',
+            'Suit jusqu’à la clôture',
+            _cloture,
+            (v) => _cloture = v,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(
+        key: const ValueKey('relais-save'),
+        onPressed: () => Navigator.pop(
+          context,
+          SuiviParametres(facturationId: _facturation, clotureId: _cloture),
+        ),
+        child: const Text('Enregistrer'),
+      ),
+    ],
+  );
+}
 
 class _AppelDialog extends StatefulWidget {
   final _SuiviRow row;
@@ -1071,6 +1398,7 @@ class _SuiviDialogState extends State<_SuiviDialog> {
       dateArrivee: arrivee == r.dossier.dateArriveeBateau ? '' : arrivee,
       joursFranchise: int.tryParse(_franchise.text.trim()),
       observations: _observations.text.trim(),
+      responsableId: _bl.responsableId,
       version: _bl.version,
     );
     final blModifie =

@@ -44,6 +44,8 @@ class ErpData {
   final List<SuiviConteneur> suiviConteneurs;
   final List<SuiviAppel> suiviAppels;
   final List<FactureGroupee> facturesGroupees;
+  final SuiviParametres suiviParametres;
+  final List<AgentVoyage> agentsSuivi;
 
   const ErpData({
     required this.user,
@@ -69,6 +71,8 @@ class ErpData {
     this.suiviConteneurs = const [],
     this.suiviAppels = const [],
     this.facturesGroupees = const [],
+    this.suiviParametres = const SuiviParametres(),
+    this.agentsSuivi = const [],
   });
 }
 
@@ -222,6 +226,11 @@ abstract class ErpBackend {
     SuiviDossier suivi, {
     required bool telexConfirme,
   });
+  Future<SuiviDossier> attribuerDossier(
+    SuiviDossier suivi,
+    String responsableId,
+  );
+  Future<void> saveSuiviParametres(SuiviParametres parametres);
   Future<SuiviConteneur> saveSuiviConteneur(SuiviConteneur suivi);
   Future<SuiviAppel> noterAppel(
     String dossierId,
@@ -445,6 +454,10 @@ class HttpErpBackend implements ErpBackend {
         for (final f in json['facturesGroupees'] as List? ?? const [])
           factureGroupeeFromJson(f as Map<String, dynamic>),
       ],
+      suiviParametres: suiviParametresFromJson(
+        (json['suivi'] as Map?)?['parametres'] as Map<String, dynamic>?,
+      ),
+      agentsSuivi: suivi('agents').map(agentVoyageFromJson).toList(),
       suiviAppels: suivi('appels').map(suiviAppelFromJson).toList(),
       dossiers: _rememberDossiers([
         for (final dossier in rows('dossiers'))
@@ -627,6 +640,24 @@ class HttpErpBackend implements ErpBackend {
         })
         as Map<String, dynamic>,
   );
+
+  @override
+  Future<SuiviDossier> attribuerDossier(
+    SuiviDossier suivi,
+    String responsableId,
+  ) async => suiviDossierFromJson(
+    await _send('PUT', '/suivi/${_segment(suivi.dossierId)}/responsable', {
+          'responsableId': responsableId,
+        })
+        as Map<String, dynamic>,
+  );
+
+  @override
+  Future<void> saveSuiviParametres(SuiviParametres parametres) =>
+      _send('PUT', '/suivi-parametres', {
+        'facturationId': parametres.facturationId,
+        'clotureId': parametres.clotureId,
+      });
 
   @override
   Future<SuiviConteneur> saveSuiviConteneur(
@@ -1093,6 +1124,8 @@ class MemoryErpBackend implements ErpBackend {
   final List<SuiviConteneur> suiviConteneurs = [];
   final List<SuiviAppel> suiviAppels = [];
   final List<FactureGroupee> facturesGroupees = [];
+  final List<AgentVoyage> agentsSuivi = [];
+  SuiviParametres suiviParametres = const SuiviParametres();
   final CaisseParametres caisseParametres = CaisseParametres();
   final Map<String, String> photosT1 = {};
   final Map<String, String> _passwords = {};
@@ -1177,6 +1210,8 @@ class MemoryErpBackend implements ErpBackend {
       suiviConteneurs: [...suiviConteneurs],
       suiviAppels: [...suiviAppels],
       facturesGroupees: [...facturesGroupees],
+      agentsSuivi: [...agentsSuivi],
+      suiviParametres: suiviParametres,
       caisseParametres: CaisseParametres(
         principale: caisseParametres.principale,
         depenses: caisseParametres.depenses,
@@ -1221,11 +1256,39 @@ class MemoryErpBackend implements ErpBackend {
       dateArrivee: suivi.dateArrivee,
       joursFranchise: suivi.joursFranchise,
       observations: suivi.observations,
+      responsableId: suivi.responsableId,
       version: suivi.version + 1,
     );
     _upsert(suiviDossiers, saved, (s) => s.dossierId == saved.dossierId);
     return saved;
   }
+
+  @override
+  Future<SuiviDossier> attribuerDossier(
+    SuiviDossier suivi,
+    String responsableId,
+  ) async {
+    final saved = SuiviDossier(
+      dossierId: suivi.dossierId,
+      compagnie: suivi.compagnie,
+      document: suivi.document,
+      telexLe: suivi.telexLe,
+      telexPar: suivi.telexPar,
+      declareeLe: suivi.declareeLe,
+      badLe: suivi.badLe,
+      dateArrivee: suivi.dateArrivee,
+      joursFranchise: suivi.joursFranchise,
+      observations: suivi.observations,
+      responsableId: responsableId,
+      version: suivi.version + 1,
+    );
+    _upsert(suiviDossiers, saved, (s) => s.dossierId == saved.dossierId);
+    return saved;
+  }
+
+  @override
+  Future<void> saveSuiviParametres(SuiviParametres parametres) async =>
+      suiviParametres = parametres;
 
   @override
   Future<SuiviConteneur> saveSuiviConteneur(SuiviConteneur suivi) async {

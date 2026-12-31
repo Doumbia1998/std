@@ -2637,6 +2637,9 @@ void main() {
     backend.suiviDossiers.add(
       const SuiviDossier(dossierId: 'port', joursFranchise: 10, version: 1),
     );
+    for (final (id, nom) in [('mady', 'Mady'), ('balla', 'Balla')]) {
+      backend.agentsSuivi.add(AgentVoyage(id: id, nom: nom, modules: const {}));
+    }
     // Parti il y a 20 jours d'après la facture transitaire : 3 jours restants.
     backend.facturesTransitaire.add(
       FactureTransitaire(
@@ -2728,6 +2731,35 @@ void main() {
     expect(backend.suiviDossiers.single.telexLe, jour(0));
     expect(backend.suiviDossiers.single.joursFranchise, 10);
     expect(find.text('Sans télex ou original (0)'), findsOneWidget);
+
+    // Attribution à Mady ; Balla reçoit les dossiers facturés.
+    await onglet('dossiersEnCours');
+    expect(dans('À attribuer'), findsOneWidget);
+    await toucher(dans('BL-port'));
+    await toucher(find.byKey(const ValueKey('suivi-attribuer')));
+    await toucher(find.byKey(const ValueKey('suivi-agent-mady')));
+    expect(dans('Mady'), findsOneWidget);
+    expect(backend.suiviDossiers.single.telexLe, jour(0));
+    await toucher(find.byKey(const ValueKey('suivi-relais')));
+    await toucher(find.byKey(const ValueKey('relais-cloture')));
+    await toucher(find.text('Balla').last);
+    await toucher(find.byKey(const ValueKey('relais-save')));
+    expect(backend.suiviParametres.clotureId, 'balla');
+    await onglet('aFacturer');
+    expect(dans('BL-camion'), findsOneWidget);
+    backend.dossiers[1].factureClient
+      ..statut = 'Clôturée'
+      ..montant = 5000;
+    await onglet('aCloturer');
+    expect(dans('Balla'), findsOneWidget);
+    expect(dans('1 conteneur(s) à rendre'), findsOneWidget);
+    // Seulement les dossiers de Mady.
+    await toucher(find.byKey(const ValueKey('suivi-personne')));
+    await toucher(find.text('Mady').last);
+    expect(find.text('Dossiers en cours (1)'), findsOneWidget);
+    expect(find.text('À clôturer (0)'), findsOneWidget);
+    await toucher(find.byKey(const ValueKey('suivi-personne')));
+    await toucher(find.text('Tous').last);
 
     // Appel au chauffeur, puis retour du conteneur.
     await onglet('appels');
