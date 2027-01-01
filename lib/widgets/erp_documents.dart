@@ -59,7 +59,7 @@ pw.Widget _pdfHeader(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Text(
-              'SYLLA TRANSIT & TRANSPORT',
+              'SYLLA TRANSIT DAKAR',
               style: pw.TextStyle(
                 color: PdfColors.white,
                 fontSize: 15,
@@ -68,7 +68,7 @@ pw.Widget _pdfHeader(
             ),
             pw.SizedBox(height: 3),
             pw.Text(
-              'Transit • Transport • Logistique',
+              'Transit · Transport · Logistique',
               style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 9),
             ),
           ],
@@ -199,7 +199,7 @@ Future<void> _printDocument(
   PdfPageFormat format,
   List<pw.Widget> Function() content,
 ) async {
-  final doc = pw.Document(title: name, author: 'Sylla Transit & Transport');
+  final doc = pw.Document(title: name, author: 'Sylla Transit Dakar');
   final author = _currentUser?.name ?? '';
   doc.addPage(
     pw.MultiPage(
@@ -211,7 +211,7 @@ Future<void> _printDocument(
         margin: const pw.EdgeInsets.only(top: 10),
         child: pw.Text(
           'Édité le ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}'
-          '${author.isEmpty ? '' : ' par $author'} • Page ${context.pageNumber}/${context.pagesCount}',
+          '${author.isEmpty ? '' : ' par $author'} · Page ${context.pageNumber}/${context.pagesCount}',
           style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
         ),
       ),

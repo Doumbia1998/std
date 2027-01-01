@@ -944,7 +944,7 @@ class _ReglementsTiersPageState extends State<ReglementsTiersPage> {
     final reglements = _reglements(tiers);
     final echeances = _echeances(tiers);
     final totaux = _totaux(tiers);
-    final doc = pw.Document(title: _title, author: 'Sylla Transit & Transport');
+    final doc = pw.Document(title: _title, author: 'Sylla Transit Dakar');
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -961,15 +961,15 @@ class _ReglementsTiersPageState extends State<ReglementsTiersPage> {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'STT',
+                    'SYLLA TRANSIT DAKAR',
                     style: pw.TextStyle(
                       color: _pdfPrimary,
-                      fontSize: 18,
+                      fontSize: 13,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                   pw.Text(
-                    'SYLLA TRANSIT & TRANSPORT',
+                    'Transit · Transport · Logistique',
                     style: const pw.TextStyle(fontSize: 8),
                   ),
                 ],
