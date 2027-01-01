@@ -7,7 +7,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'mention_mld.dart';
 import 'models.dart';
 
-const _bleu = PdfColor.fromInt(0xFF1A237E);
+/// Bleu ardoise des factures des clients (bandeau, tableau, totaux).
+const couleurFacture = PdfColor.fromInt(0xFF2C3E50);
 const _clair = PdfColor.fromInt(0xFFF1F3FB);
 
 String _montant(double value) =>
@@ -160,7 +161,7 @@ pw.Document factureGroupeePdf(
     pw.TableRow(
       repeat: true,
       verticalAlignment: pw.TableCellVerticalAlignment.middle,
-      decoration: const pw.BoxDecoration(color: _bleu),
+      decoration: const pw.BoxDecoration(color: couleurFacture),
       children: [
         for (final t in titres) cellule(t, gras: true, color: PdfColors.white),
         for (final (t, _, _) in colonnes)
@@ -217,19 +218,21 @@ pw.Document factureGroupeePdf(
       verticalAlignment: pw.TableCellVerticalAlignment.middle,
       decoration: const pw.BoxDecoration(
         color: _clair,
-        border: pw.Border(top: pw.BorderSide(color: _bleu, width: 1.2)),
+        border: pw.Border(
+          top: pw.BorderSide(color: couleurFacture, width: 1.2),
+        ),
       ),
       children: [
-        cellule('TOTAL', gras: true, color: _bleu),
+        cellule('TOTAL', gras: true, color: couleurFacture),
         cellule(''),
-        cellule('${f.lignes.length} TC', gras: true, color: _bleu),
+        cellule('${f.lignes.length} TC', gras: true, color: couleurFacture),
         for (var i = 3; i < titres.length; i++) cellule(''),
         for (final (_, _, valeur) in colonnes)
           cellule(
             _montant(f.lignes.fold(0, (s, l) => s + valeur(l))),
             droite: true,
             gras: true,
-            color: _bleu,
+            color: couleurFacture,
           ),
       ],
     ),
@@ -273,7 +276,7 @@ pw.Document factureGroupeePdf(
                   pw.Text(
                     nom,
                     style: pw.TextStyle(
-                      color: _bleu,
+                      color: couleurFacture,
                       fontSize: 19,
                       fontWeight: pw.FontWeight.bold,
                     ),
@@ -293,7 +296,7 @@ pw.Document factureGroupeePdf(
               ),
               decoration: pw.BoxDecoration(
                 color: _clair,
-                border: pw.Border.all(color: _bleu, width: 1.2),
+                border: pw.Border.all(color: couleurFacture, width: 1.2),
               ),
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
