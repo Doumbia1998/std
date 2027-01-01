@@ -41,6 +41,8 @@ jobs:
           appel() { curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 --resolve "$1.$DOMAINE:443:127.0.0.1" "${@:2}"; }
           appel erp "https://erp.$DOMAINE/" | grep -i '<title>'
           appel erp "https://erp.$DOMAINE/main.dart.js" -o /tmp/main.dart.js
+          # Sans compression, la page de connexion met plusieurs secondes de plus à s'afficher.
+          appel erp -H 'Accept-Encoding: gzip' -o /dev/null -D - "https://erp.$DOMAINE/main.dart.js" | grep -i '^content-encoding: gzip'
           grep -q "https://api.$DOMAINE" /tmp/main.dart.js
           if grep -q 'stt-ml' /tmp/main.dart.js; then echo "Ancien projet trouvé" >&2; exit 1; fi
           appel api "https://api.$DOMAINE/ready"

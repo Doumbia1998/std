@@ -21,9 +21,33 @@
 
     <title>Sylla Transit Dakar</title>
     <link rel="manifest" href="manifest.json">
+
+    <!-- Téléchargement du programme dès l'ouverture, sans attendre flutter_bootstrap.js -->
+    <link rel="preload" href="main.dart.js" as="script">
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+
+    <style>
+        /* Même dégradé que la page de connexion (lib/main.dart) */
+        body { margin: 0; overflow: hidden; background: #1A237E linear-gradient(to bottom right, #1A237E, #3949AB) fixed; }
+        #chargement { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; font: 16px Roboto, Arial, sans-serif; }
+        #chargement img { width: 120px; height: 120px; clip-path: circle(48%); }
+        #chargement p { margin: 20px 0 0; }
+        #chargement .rond { width: 28px; height: 28px; margin-top: 20px; box-sizing: border-box; border: 3px solid rgba(255, 255, 255, .3); border-top-color: #fff; border-radius: 50%; animation: tourner 1s linear infinite; }
+        @keyframes tourner { to { transform: rotate(360deg); } }
+    </style>
 </head>
-<!-- Couleur de fond harmonisée avec votre logo et thème (#1A237E) -->
-<body style="background-color: #1A237E; margin: 0; padding: 0; overflow: hidden;">
+<body>
+<!-- Écran d'attente, retiré quand l'application affiche sa première image -->
+<div id="chargement" role="status">
+    <img src="icons/Icon-192.png?v=2" alt="">
+    <p>Chargement de Sylla Transit Dakar…</p>
+    <div class="rond"></div>
+</div>
+<script>
+    window.addEventListener('flutter-first-frame', function () {
+        document.getElementById('chargement').remove();
+    }, { once: true });
+</script>
 <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
