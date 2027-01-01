@@ -640,6 +640,7 @@ class _JournalSaisiePageState extends State<JournalSaisiePage> {
             ],
           ),
         ),
+        footer: (_) => piedMld(),
         build: (context) => [
           _pdfTable(
             [

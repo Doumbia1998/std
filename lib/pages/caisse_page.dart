@@ -2465,9 +2465,11 @@ class _ReleveCaissePageState extends State<ReleveCaissePage> {
         footer: (context) => pw.Container(
           alignment: pw.Alignment.centerRight,
           margin: const pw.EdgeInsets.only(top: 8),
-          child: pw.Text(
-            'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
-            style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+          child: piedMld(
+            pw.Text(
+              'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
+              style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+            ),
           ),
         ),
         build: (context) => [
@@ -2564,110 +2566,121 @@ Future<void> _printRecuCaisse(CaisseMouvement recu) async {
       build: (context) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              if (logo != null) ...[
-                pw.Image(logo, height: 38),
-                pw.SizedBox(width: 8),
-              ],
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    'SYLLA TRANSIT DAKAR',
-                    style: pw.TextStyle(
-                      color: _pdfPrimary,
-                      fontSize: 13,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.Text(
-                    'Transit · Transport · Logistique',
-                    style: const pw.TextStyle(fontSize: 7),
-                  ),
-                ],
-              ),
-              pw.Spacer(),
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  pw.Text(
-                    'REÇU DE CAISSE',
-                    style: pw.TextStyle(
-                      fontSize: 15,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.Text(
-                    'N° ${recu.recu}',
-                    style: pw.TextStyle(
-                      color: _pdfPrimary,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.Text(
-                    'du ${recu.date}',
-                    style: const pw.TextStyle(fontSize: 8),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          pw.SizedBox(height: 14),
-          _pdfInfoGrid([
-            if (alimentation) ...[
-              ('Caisse', _caisseLabel(recu.caisse)),
-              ('Provenance', _provenance(recu)),
-              ('Libellé', recu.observations),
-            ] else ...[
-              ('Client', d?.client.nom ?? ''),
-              ('Compte tiers', d?.client.compteComptable ?? ''),
-              ('Facture', d?.factureClient.reference ?? ''),
-              ('Dossier', d?.numDossier ?? ''),
-              ('N° BL', d?.numBL ?? ''),
-              ('Marchandise', d == null ? '' : _marchandiseDossier(d)),
-              ('Règlement', recu.statutReglement),
-              ('Mode', recu.modePaiement),
-            ],
-          ]),
-          pw.SizedBox(height: 12),
-          _pdfTotals([
-            ('MONTANT REÇU', '${formatCurrency(recu.montant)} FCFA'),
-            if (d != null)
-              (
-                'Reste à payer',
-                '${formatCurrency(math.max(0, d.soldeClient))} FCFA',
-              ),
-          ]),
-          if (recu.observations.isNotEmpty && !alimentation) ...[
-            pw.SizedBox(height: 8),
-            pw.Text(
-              'Observations : ${recu.observations}',
-              style: const pw.TextStyle(fontSize: 8),
-            ),
-          ],
-          pw.Spacer(),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              for (final label in [
-                'La caissière (${recu.auteur})',
-                alimentation ? 'Remis par' : 'Le client',
-              ])
-                pw.Column(
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(label, style: const pw.TextStyle(fontSize: 8)),
-                    pw.SizedBox(height: 30),
-                    pw.Container(
-                      width: 130,
-                      height: 0.6,
-                      color: PdfColors.grey700,
+                    if (logo != null) ...[
+                      pw.Image(logo, height: 38),
+                      pw.SizedBox(width: 8),
+                    ],
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          'SYLLA TRANSIT DAKAR',
+                          style: pw.TextStyle(
+                            color: _pdfPrimary,
+                            fontSize: 13,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        pw.Text(
+                          'Transit · Transport · Logistique',
+                          style: const pw.TextStyle(fontSize: 7),
+                        ),
+                      ],
+                    ),
+                    pw.Spacer(),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text(
+                          'REÇU DE CAISSE',
+                          style: pw.TextStyle(
+                            fontSize: 15,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        pw.Text(
+                          'N° ${recu.recu}',
+                          style: pw.TextStyle(
+                            color: _pdfPrimary,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        pw.Text(
+                          'du ${recu.date}',
+                          style: const pw.TextStyle(fontSize: 8),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-            ],
+                pw.SizedBox(height: 14),
+                _pdfInfoGrid([
+                  if (alimentation) ...[
+                    ('Caisse', _caisseLabel(recu.caisse)),
+                    ('Provenance', _provenance(recu)),
+                    ('Libellé', recu.observations),
+                  ] else ...[
+                    ('Client', d?.client.nom ?? ''),
+                    ('Compte tiers', d?.client.compteComptable ?? ''),
+                    ('Facture', d?.factureClient.reference ?? ''),
+                    ('Dossier', d?.numDossier ?? ''),
+                    ('N° BL', d?.numBL ?? ''),
+                    ('Marchandise', d == null ? '' : _marchandiseDossier(d)),
+                    ('Règlement', recu.statutReglement),
+                    ('Mode', recu.modePaiement),
+                  ],
+                ]),
+                pw.SizedBox(height: 12),
+                _pdfTotals([
+                  ('MONTANT REÇU', '${formatCurrency(recu.montant)} FCFA'),
+                  if (d != null)
+                    (
+                      'Reste à payer',
+                      '${formatCurrency(math.max(0, d.soldeClient))} FCFA',
+                    ),
+                ]),
+                if (recu.observations.isNotEmpty && !alimentation) ...[
+                  pw.SizedBox(height: 8),
+                  pw.Text(
+                    'Observations : ${recu.observations}',
+                    style: const pw.TextStyle(fontSize: 8),
+                  ),
+                ],
+                pw.Spacer(),
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final label in [
+                      'La caissière (${recu.auteur})',
+                      alimentation ? 'Remis par' : 'Le client',
+                    ])
+                      pw.Column(
+                        children: [
+                          pw.Text(
+                            label,
+                            style: const pw.TextStyle(fontSize: 8),
+                          ),
+                          pw.SizedBox(height: 30),
+                          pw.Container(
+                            width: 130,
+                            height: 0.6,
+                            color: PdfColors.grey700,
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
+          piedMld(),
         ],
       ),
     ),
@@ -2729,6 +2742,7 @@ Future<void> _printEtatImpayes(List<TransitDossier> rows, String filter) async {
           ],
         ),
       ),
+      footer: (_) => piedMld(),
       build: (context) => [
         _pdfTable(
           [

@@ -1569,139 +1569,151 @@ Future<void> _printBonCaisse(BonCaisse bon) async {
       build: (context) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              if (logo != null) ...[
-                pw.Image(logo, height: 46),
-                pw.SizedBox(width: 10),
-              ],
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    'SYLLA TRANSIT DAKAR',
-                    style: pw.TextStyle(
-                      color: _pdfPrimary,
-                      fontSize: 13,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.Text(
-                    'Transit · Transport · Logistique',
-                    style: const pw.TextStyle(fontSize: 8),
-                  ),
-                ],
-              ),
-              pw.Spacer(),
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  pw.Text(
-                    'BON DE CAISSE',
-                    style: pw.TextStyle(
-                      fontSize: 18,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.Text(
-                    'N° ${bon.reference}',
-                    style: pw.TextStyle(
-                      fontSize: 12,
-                      color: _pdfPrimary,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.Text(
-                    'du ${bon.date}',
-                    style: const pw.TextStyle(fontSize: 9),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          pw.SizedBox(height: 14),
-          _pdfInfoGrid([
-            ('Nature', bon.categorie),
-            ('Caisse', _journalLabel(bon.codeJournal)),
-            ('Bénéficiaire', bon.beneficiaire),
-            ('Motif', bon.motif),
-            if (bon.referenceManuelle.isNotEmpty)
-              ('Bon manuel', bon.referenceManuelle),
-            ('Saisi par', bon.auteur),
-            if (bon.estVise) ('Visé par', '${bon.visePar} le ${bon.viseLe}'),
-            if (bon.estValide)
-              ('Validé par', '${bon.validePar} le ${bon.valideLe}'),
-          ]),
-          pw.SizedBox(height: 12),
-          _pdfTable(
-            camions
-                ? [
-                    'Camion',
-                    'Propriétaire',
-                    'Dossier',
-                    'Chauffeur',
-                    'Frais',
-                    'Compte',
-                    'Montant',
-                  ]
-                : ['Libellé', 'Compte', 'Montant'],
-            [
-              for (final l in bon.lignes)
-                camions
-                    ? [
-                        l.plaque,
-                        l.proprietaire == 'STT'
-                            ? 'Nos camions'
-                            : _partnerLabel(l.transporteurId),
-                        dossier(l.dossierId),
-                        [
-                          l.chauffeur,
-                          l.telephone,
-                        ].where((s) => s.isNotEmpty).join(' · '),
-                        l.libelle.isEmpty
-                            ? _typeFraisLabel(l.typeFraisId)
-                            : l.libelle,
-                        l.compte,
-                        formatCurrency(l.montant),
-                      ]
-                    : [l.libelle, l.compte, formatCurrency(l.montant)],
-            ],
-            numericColumns: {camions ? 6 : 2},
-            fontSize: 8.5,
-          ),
-          pw.SizedBox(height: 10),
-          _pdfTotals([('TOTAL', '${formatCurrency(bon.montant)} FCFA')]),
-          if (bon.observations.isNotEmpty) ...[
-            pw.SizedBox(height: 8),
-            pw.Text(
-              'Observations : ${bon.observations}',
-              style: const pw.TextStyle(fontSize: 9),
-            ),
-          ],
-          pw.Spacer(),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              for (final label in [
-                'Visa responsable',
-                'Validation',
-                'La caissière',
-                'Le bénéficiaire',
-              ])
-                pw.Column(
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(label, style: const pw.TextStyle(fontSize: 9)),
-                    pw.SizedBox(height: 40),
-                    pw.Container(
-                      width: 115,
-                      height: 0.6,
-                      color: PdfColors.grey700,
+                    if (logo != null) ...[
+                      pw.Image(logo, height: 46),
+                      pw.SizedBox(width: 10),
+                    ],
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          'SYLLA TRANSIT DAKAR',
+                          style: pw.TextStyle(
+                            color: _pdfPrimary,
+                            fontSize: 13,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        pw.Text(
+                          'Transit · Transport · Logistique',
+                          style: const pw.TextStyle(fontSize: 8),
+                        ),
+                      ],
+                    ),
+                    pw.Spacer(),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text(
+                          'BON DE CAISSE',
+                          style: pw.TextStyle(
+                            fontSize: 18,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        pw.Text(
+                          'N° ${bon.reference}',
+                          style: pw.TextStyle(
+                            fontSize: 12,
+                            color: _pdfPrimary,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        pw.Text(
+                          'du ${bon.date}',
+                          style: const pw.TextStyle(fontSize: 9),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-            ],
+                pw.SizedBox(height: 14),
+                _pdfInfoGrid([
+                  ('Nature', bon.categorie),
+                  ('Caisse', _journalLabel(bon.codeJournal)),
+                  ('Bénéficiaire', bon.beneficiaire),
+                  ('Motif', bon.motif),
+                  if (bon.referenceManuelle.isNotEmpty)
+                    ('Bon manuel', bon.referenceManuelle),
+                  ('Saisi par', bon.auteur),
+                  if (bon.estVise)
+                    ('Visé par', '${bon.visePar} le ${bon.viseLe}'),
+                  if (bon.estValide)
+                    ('Validé par', '${bon.validePar} le ${bon.valideLe}'),
+                ]),
+                pw.SizedBox(height: 12),
+                _pdfTable(
+                  camions
+                      ? [
+                          'Camion',
+                          'Propriétaire',
+                          'Dossier',
+                          'Chauffeur',
+                          'Frais',
+                          'Compte',
+                          'Montant',
+                        ]
+                      : ['Libellé', 'Compte', 'Montant'],
+                  [
+                    for (final l in bon.lignes)
+                      camions
+                          ? [
+                              l.plaque,
+                              l.proprietaire == 'STT'
+                                  ? 'Nos camions'
+                                  : _partnerLabel(l.transporteurId),
+                              dossier(l.dossierId),
+                              [
+                                l.chauffeur,
+                                l.telephone,
+                              ].where((s) => s.isNotEmpty).join(' · '),
+                              l.libelle.isEmpty
+                                  ? _typeFraisLabel(l.typeFraisId)
+                                  : l.libelle,
+                              l.compte,
+                              formatCurrency(l.montant),
+                            ]
+                          : [l.libelle, l.compte, formatCurrency(l.montant)],
+                  ],
+                  numericColumns: {camions ? 6 : 2},
+                  fontSize: 8.5,
+                ),
+                pw.SizedBox(height: 10),
+                _pdfTotals([('TOTAL', '${formatCurrency(bon.montant)} FCFA')]),
+                if (bon.observations.isNotEmpty) ...[
+                  pw.SizedBox(height: 8),
+                  pw.Text(
+                    'Observations : ${bon.observations}',
+                    style: const pw.TextStyle(fontSize: 9),
+                  ),
+                ],
+                pw.Spacer(),
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final label in [
+                      'Visa responsable',
+                      'Validation',
+                      'La caissière',
+                      'Le bénéficiaire',
+                    ])
+                      pw.Column(
+                        children: [
+                          pw.Text(
+                            label,
+                            style: const pw.TextStyle(fontSize: 9),
+                          ),
+                          pw.SizedBox(height: 40),
+                          pw.Container(
+                            width: 115,
+                            height: 0.6,
+                            color: PdfColors.grey700,
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
+          piedMld(),
         ],
       ),
     ),

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'mention_mld.dart';
 import 'models.dart';
 
 const _bleu = PdfColor.fromInt(0xFF1A237E);
@@ -250,9 +251,11 @@ pw.Document factureGroupeePdf(
       footer: (context) => pw.Container(
         alignment: pw.Alignment.centerRight,
         margin: const pw.EdgeInsets.only(top: 6),
-        child: pw.Text(
-          'Facture N° ${f.reference}  |  Page ${context.pageNumber}/${context.pagesCount}',
-          style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+        child: piedMld(
+          pw.Text(
+            'Facture N° ${f.reference}  |  Page ${context.pageNumber}/${context.pagesCount}',
+            style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+          ),
         ),
       ),
       build: (context) => [
