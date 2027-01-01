@@ -2,14 +2,15 @@ const crypto = require('node:crypto');
 const express = require('express');
 const { nextSubAccount } = require('../accounts');
 const { withTransaction } = require('../db');
-const { badRequest, conflict, notFound } = require('../errors');
+const { badRequest, conflict, forbidden, notFound } = require('../errors');
 const {
-  ADMIN_ROLE,
+  SUPER_ADMIN_ROLE,
   MODULES,
   MIN_PASSWORD_LENGTH,
   hashPassword,
   publicUser,
   requireAdmin,
+  isSuperAdmin,
   requireModule,
 } = require('../auth');
 const {
@@ -382,12 +383,30 @@ function referentielsRouter(pool) {
       const passwordHash = password ? await hashPassword(password) : null;
       const newPhoto = photo(b);
       const row = await withTransaction(pool, async (client) => {
+        const { rows: [actuel] } = await client.query(
+          'SELECT role, modules FROM utilisateurs WHERE id = $1 FOR UPDATE',
+          [userId],
+        );
+        const role = text(b, 'role', { required: true });
+        let droits = modules;
+        if (!isSuperAdmin(req.user)) {
+          if ([role, actuel?.role].includes(SUPER_ADMIN_ROLE)) {
+            throw forbidden('Seul un SuperAdmin peut créer ou modifier un compte SuperAdmin.');
+          }
+          // Les droits sur un module masqué sont gardés tels quels : ils
+          // reviennent quand le SuperAdmin réaffiche le module.
+          const masque = (m) => req.user.modulesInterdits.includes(m);
+          droits = [
+            ...modules.filter((m) => !masque(m)),
+            ...(actuel?.modules ?? []).filter(masque),
+          ];
+        }
         const values = [
           userId,
           text(b, 'nom', { required: true }),
           text(b, 'identifiant', { required: true, max: 60 }),
-          text(b, 'role', { required: true }),
-          [...new Set(modules)],
+          role,
+          [...new Set(droits)],
         ];
         let { rows } = await client.query(
           `UPDATE utilisateurs SET nom = $2, identifiant = $3, role = $4, modules = $5,
@@ -419,10 +438,10 @@ function referentielsRouter(pool) {
         }
         const admins = await client.query(
           'SELECT count(*)::int AS n FROM utilisateurs WHERE role = $1',
-          [ADMIN_ROLE],
+          [SUPER_ADMIN_ROLE],
         );
         if (admins.rows[0].n === 0) {
-          throw conflict('Il doit rester au moins un administrateur.');
+          throw conflict('Il doit rester au moins un SuperAdmin.');
         }
         return rows[0];
       });

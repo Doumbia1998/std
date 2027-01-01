@@ -204,7 +204,8 @@ function facturesAgentRouter(pool) {
   const router = express.Router();
   const allowed = requireModule(...MODULES_VOYAGE, 'Transport', 'Comptabilité');
   const canUse = (user, module) =>
-    isDirection(user) || user.modules.includes('Transport') || user.modules.includes(module);
+    !user.modulesInterdits.includes(module) &&
+    (isDirection(user) || user.modules.includes('Transport') || user.modules.includes(module));
 
   router.put('/factures-agent/:id', allowed, async (req, res, next) => {
     try {

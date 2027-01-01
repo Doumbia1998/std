@@ -94,7 +94,7 @@ class _ReinitialisationPageState extends State<ReinitialisationPage> {
   _TypeSuppression _type = _typesSuppression.first;
   String _query = '';
 
-  bool get _isAdmin => _currentUser?.role == 'Administrateur';
+  bool get _isAdmin => estAdministrateur(_currentUser?.role);
 
   List<_ElementSuppression> get _elements => switch (_type.cle) {
     'dossier' => [

@@ -48,6 +48,8 @@ class ErpData {
   final VisaParametres visaParametres;
   final List<AgentVoyage> agentsVisa;
   final List<AgentVoyage> agentsSuivi;
+  // Modules que le SuperAdmin a masqués à l'équipe.
+  final Set<String> modulesMasques;
 
   const ErpData({
     required this.user,
@@ -77,6 +79,7 @@ class ErpData {
     this.visaParametres = const VisaParametres(),
     this.agentsVisa = const [],
     this.agentsSuivi = const [],
+    this.modulesMasques = const {},
   });
 }
 
@@ -195,6 +198,8 @@ abstract class ErpBackend {
   Future<void> logout();
 
   Future<void> saveUser(ErpUser user);
+  // SuperAdmin : masque ou réaffiche un module ; renvoie les modules masqués.
+  Future<Set<String>> masquerModule(String module, {required bool masque});
   // Change la photo de l'utilisateur connecté (null pour la retirer).
   Future<void> saveMyPhoto(String? photo);
   Future<void> saveClient(Client client);
@@ -414,6 +419,9 @@ class HttpErpBackend implements ErpBackend {
     final prestatairesById = {for (final p in prestataires) p.id: p};
     return ErpData(
       user: erpUserFromJson(json['utilisateur'] as Map<String, dynamic>),
+      modulesMasques: {
+        ...((json['modulesMasques'] as List?) ?? const []).cast<String>(),
+      },
       users: rows('utilisateurs').map(erpUserFromJson).toList(),
       clients: clients,
       prestataires: prestataires,
@@ -517,6 +525,17 @@ class HttpErpBackend implements ErpBackend {
   @override
   Future<void> saveUser(ErpUser user) =>
       _send('PUT', '/utilisateurs/${_segment(user.id)}', erpUserToJson(user));
+
+  @override
+  Future<Set<String>> masquerModule(
+    String module, {
+    required bool masque,
+  }) async {
+    final json = await _send('PUT', '/modules-masques/${_segment(module)}', {
+      'masque': masque,
+    });
+    return {...(json['modulesMasques'] as List).cast<String>()};
+  }
 
   @override
   Future<void> saveMyPhoto(String? photo) =>
@@ -1212,6 +1231,7 @@ class MemoryErpBackend implements ErpBackend {
   SuiviParametres suiviParametres = const SuiviParametres();
   VisaParametres visaParametres = const VisaParametres();
   final List<AgentVoyage> agentsVisa = [];
+  final Set<String> modulesMasques = {};
   final CaisseParametres caisseParametres = CaisseParametres();
   final Map<String, String> photosT1 = {};
   final Map<String, String> _passwords = {};
@@ -1273,9 +1293,21 @@ class MemoryErpBackend implements ErpBackend {
   @override
   Future<ErpData> reload() async {
     final user = _user!;
+    final ouverts = estSuperAdmin(user.role)
+        ? user.accessModules
+        : user.accessModules.difference(modulesMasques);
     return ErpData(
-      user: user,
-      users: user.role == 'Administrateur' ? [...users] : [],
+      user: ErpUser(
+        id: user.id,
+        name: user.name,
+        login: user.login,
+        password: '',
+        role: user.role,
+        accessModules: ouverts,
+        photo: user.photo,
+      ),
+      modulesMasques: {...modulesMasques},
+      users: estAdministrateur(user.role) ? [...users] : [],
       clients: [...clients],
       prestataires: [...prestataires],
       comptes: [...comptes],
@@ -1422,6 +1454,15 @@ class MemoryErpBackend implements ErpBackend {
   Future<void> saveUser(ErpUser user) async {
     if (user.password.isNotEmpty) _passwords[user.id] = user.password;
     _upsert(users, user, (u) => u.id == user.id);
+  }
+
+  @override
+  Future<Set<String>> masquerModule(
+    String module, {
+    required bool masque,
+  }) async {
+    masque ? modulesMasques.add(module) : modulesMasques.remove(module);
+    return {...modulesMasques};
   }
 
   @override
@@ -1964,7 +2005,7 @@ class MemoryErpBackend implements ErpBackend {
 
   @override
   Future<void> rouvrirCaisse(String caisse) async {
-    if (_user?.role != 'Administrateur') {
+    if (!estAdministrateur(_user?.role)) {
       throw const ErpBackendException(
         'Seul l’administrateur peut déclôturer une caisse.',
         status: 403,
@@ -2114,7 +2155,7 @@ class MemoryErpBackend implements ErpBackend {
 
   @override
   Future<void> supprimerElement(String type, String id) async {
-    if (_user?.role != 'Administrateur') {
+    if (!estAdministrateur(_user?.role)) {
       throw const ErpBackendException(
         'Réservé à l’administrateur.',
         status: 403,

@@ -1,6 +1,6 @@
 const express = require('express');
 const { ApiError, fromDatabaseError } = require('./errors');
-const { login, requireAuth, isAdmin, publicUser } = require('./auth');
+const { login, requireAuth, isAdmin, isSuperAdmin, publicUser } = require('./auth');
 const {
   referentielsRouter,
   clientJson,
@@ -31,6 +31,7 @@ const { bonsCaisseRouter, loadBonsCaisse, loadVisaBons } = require('./routes/bon
 const { caisseRouter, loadCaisse } = require('./routes/caisse');
 const { suiviLogistiqueRouter, loadSuivi } = require('./routes/suiviLogistique');
 const { administrationRouter } = require('./routes/administration');
+const { modulesRouter, loadModulesMasques } = require('./routes/modules');
 
 function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   const app = express();
@@ -118,7 +119,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   api.get('/donnees', async (req, res, next) => {
     try {
       const [clients, prestataires, comptes, journaux, voyages, dossiers, users, modes, frais,
-        vehicules, facturesTransitaire, facturesTransporteur, affectations, agents, facturesAgent, bonsCaisse, caisse, suivi, facturesGroupees, visaBons] =
+        vehicules, facturesTransitaire, facturesTransporteur, affectations, agents, facturesAgent, bonsCaisse, caisse, suivi, facturesGroupees, visaBons, modulesMasques] =
         await Promise.all([
           pool.query('SELECT * FROM clients ORDER BY cree_le, id'),
           pool.query('SELECT * FROM prestataires ORDER BY cree_le, id'),
@@ -147,15 +148,23 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
           loadSuivi(pool),
           loadFacturesGroupees(pool),
           loadVisaBons(pool),
+          loadModulesMasques(pool),
         ]);
+      const { modulesInterdits, ...utilisateur } = req.user;
       const vehiculesBy = new Map();
       for (const v of vehicules.rows) {
         if (!vehiculesBy.has(v.transporteur_id)) vehiculesBy.set(v.transporteur_id, []);
         vehiculesBy.get(v.transporteur_id).push(v);
       }
       res.json({
-        utilisateur: req.user,
-        utilisateurs: users.rows.map(publicUser),
+        utilisateur,
+        modulesMasques,
+        // L'administrateur ne voit pas les droits sur les modules masqués.
+        utilisateurs: users.rows.map(publicUser).map((u) =>
+          isSuperAdmin(req.user)
+            ? u
+            : { ...u, modules: u.modules.filter((m) => !modulesInterdits.includes(m)) },
+        ),
         clients: clients.rows.map(clientJson),
         prestataires: prestataires.rows.map((p) =>
           prestataireJson(p, vehiculesBy.get(p.id) ?? []),
@@ -194,6 +203,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   api.use(suiviLogistiqueRouter(pool));
   api.use(facturesGroupeesRouter(pool));
   api.use(administrationRouter(pool));
+  api.use(modulesRouter(pool));
   app.use('/api/v1', api);
 
   app.use((_req, res) => {

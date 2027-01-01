@@ -1003,6 +1003,13 @@ class VisaParametres {
 
 const caissePrincipale = 'Principale';
 const caisseDepenses = 'Dépenses';
+const roleAdministrateur = 'Administrateur';
+// Au-dessus de l'administrateur : il masque des modules et voit toujours tout.
+const roleSuperAdmin = 'SuperAdmin';
+bool estSuperAdmin(String? role) => role == roleSuperAdmin;
+bool estAdministrateur(String? role) =>
+    role == roleAdministrateur || estSuperAdmin(role);
+
 const roleCaissierPrincipal = 'Caissier Principal';
 const roleCaissierDepenses = 'Caissier Dépenses';
 // Tient les deux caisses et crée les dossiers.

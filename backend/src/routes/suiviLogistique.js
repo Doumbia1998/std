@@ -5,7 +5,7 @@ const { requireModule } = require('../auth');
 const { text, optionalRef, integer, bool, frDateToSql, sqlDateToFr } = require('../format');
 
 const MODULE = 'Suivi logistique';
-const DIRECTION = ['Administrateur', 'Direction', 'Gérant'];
+const DIRECTION = ['SuperAdmin', 'Administrateur', 'Direction', 'Gérant'];
 const TYPES_DOCUMENT = ['telex', 'original', 'waybill'];
 const saisieSql = (column) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'DD/MM/YYYY HH24:MI')`;

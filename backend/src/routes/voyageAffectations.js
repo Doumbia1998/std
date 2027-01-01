@@ -130,7 +130,7 @@ function voyageAffectationsRouter(pool) {
         if (!MODULES_VOYAGE.includes(module)) throw badRequest('Module de voyage inconnu.');
         const user = req.user;
         const responsable = isResponsable(user);
-        if (!responsable && !user.modules.includes(module)) {
+        if (user.modulesInterdits.includes(module) || (!responsable && !user.modules.includes(module))) {
           throw forbidden(`Accès réservé au module ${module}.`);
         }
         const frais = parseFrais(module, b.frais);

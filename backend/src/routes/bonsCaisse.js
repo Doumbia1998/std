@@ -16,7 +16,7 @@ const {
 const CATEGORIES = ['Frais camion', 'Dépense administrative'];
 const PROPRIETAIRES = ['', 'Transporteur', 'STT'];
 const MODULE = 'Dépenses & Frais';
-const DIRECTION = ['Administrateur', 'Direction', 'Gérant'];
+const DIRECTION = ['SuperAdmin', 'Administrateur', 'Direction', 'Gérant'];
 const MODULES = [MODULE, 'Transport', 'Comptabilité'];
 const round = (value) => Math.round(value * 100) / 100;
 const saisieSql = (column) =>

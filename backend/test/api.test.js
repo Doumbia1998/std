@@ -2,6 +2,8 @@
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createApp } = require('../src/app');
 const { createPool } = require('../src/db');
 const { migrate } = require('../src/migrate');
@@ -92,7 +94,7 @@ test('login rejects wrong credentials and protects data routes', async () => {
     motDePasse: 'motdepasse-admin',
   });
   assert.equal(ok.status, 200);
-  assert.equal(ok.body.utilisateur.role, 'Administrateur');
+  assert.equal(ok.body.utilisateur.role, 'SuperAdmin');
   assert.equal(ok.body.utilisateur.modules.length, 15);
   token = ok.body.jeton;
 });
@@ -381,7 +383,7 @@ test('users are managed by the administrator with hashed passwords', async () =>
   assert.equal(removed.body.photo, null);
   assert.equal(removed.body.role, 'Recouvreur');
 
-  // Le dernier administrateur ne peut pas perdre son rôle.
+  // Le dernier SuperAdmin ne peut pas perdre son rôle.
   const demote = await call('PUT', '/utilisateurs/admin', {
     nom: 'Administrateur',
     identifiant: 'admin',
@@ -1440,6 +1442,97 @@ test('containers are tracked: telex, free days, detention and driver calls', asy
 
   assert.equal((await call('DELETE', `/dossiers/${id}`)).status, 204);
   assert.equal((await call('GET', '/donnees')).body.suivi.dossiers.length, 0);
+});
+
+test('the super admin hides modules from everyone else', async () => {
+  const connexion = async (identifiant) =>
+    (await call('POST', '/auth/connexion', { identifiant, motDePasse: 'motdepasse-1' })).body;
+  const membre = (id, role, modules, auth, extra = { motDePasse: 'motdepasse-1' }) =>
+    call('PUT', `/utilisateurs/${id}`, { nom: id, identifiant: id, role, modules, ...extra }, auth);
+  const masquer = (module, masque, auth) =>
+    call('PUT', `/modules-masques/${encodeURIComponent(module)}`, { masque }, auth);
+
+  await membre('chef', 'Administrateur', ['Gestion', 'Transport', 'Dossier', 'RH & Paie']);
+  await membre('agent-t', 'Gestionnaire', ['Transport', 'Dossier']);
+  const chef = (await connexion('chef')).jeton;
+  const agent = (await connexion('agent-t')).jeton;
+
+  // Un administrateur ne masque rien et ne touche pas au rôle SuperAdmin.
+  assert.equal((await masquer('Transport', true, chef)).status, 403);
+  assert.equal((await membre('chef', 'SuperAdmin', [], chef)).status, 403);
+  assert.equal((await membre('intrus', 'SuperAdmin', [], chef)).status, 403);
+  assert.equal(
+    (await call('PUT', '/utilisateurs/admin', {
+      nom: 'x', identifiant: 'admin', role: 'Comptable', modules: [], motDePasse: 'motdepasse-vole',
+    }, chef)).status,
+    403,
+  );
+
+  const voyage = (auth) => call('PUT', '/voyages/v-masque', {}, auth);
+  assert.equal((await voyage(chef)).status, 400);
+  assert.equal((await voyage(agent)).status, 400);
+
+  assert.equal((await masquer('Inconnu', true)).status, 400);
+  assert.equal((await masquer('Transport', 'oui')).status, 400);
+  assert.deepEqual((await masquer('Transport', true)).body.modulesMasques, ['Transport']);
+  assert.equal((await masquer('Transport', true)).status, 200);
+
+  // Sessions déjà ouvertes : le module est fermé tout de suite, sauf au SuperAdmin.
+  assert.equal((await voyage(chef)).status, 403);
+  assert.equal((await voyage(agent)).status, 403);
+  assert.equal((await voyage()).status, 400);
+  assert.deepEqual((await connexion('agent-t')).utilisateur.modules, ['Dossier']);
+  const vu = (await call('GET', '/donnees', undefined, chef)).body;
+  assert.ok(!vu.utilisateur.modules.includes('Transport'));
+  assert.deepEqual(vu.modulesMasques, ['Transport']);
+  assert.deepEqual(vu.utilisateurs.find((u) => u.id === 'agent-t').modules, ['Dossier']);
+  const tout = (await call('GET', '/donnees')).body;
+  assert.ok(tout.utilisateur.modules.includes('Transport'));
+  assert.deepEqual(tout.utilisateurs.find((u) => u.id === 'agent-t').modules, ['Transport', 'Dossier']);
+
+  // L'administrateur modifie un membre : le droit masqué est gardé, pas donné.
+  assert.equal((await membre('agent-t', 'Gestionnaire', ['Dossier', 'Caisse'], chef, {})).status, 200);
+  assert.equal((await membre('nouveau', 'Gestionnaire', ['Dossier', 'Transport'], chef)).status, 200);
+  await masquer('Transport', false);
+  assert.equal((await voyage(agent)).status, 400);
+  assert.deepEqual((await connexion('nouveau')).utilisateur.modules, ['Dossier']);
+
+  // Un module de voyage masqué se ferme même si Transport reste ouvert.
+  await masquer('Frontière', true);
+  assert.equal(
+    (await call('PUT', '/voyage-affectations/aff-m', { module: 'Frontière', voyageCle: 'x' }, chef)).status,
+    403,
+  );
+  await masquer('Frontière', false);
+
+  // Gestion masquée : la gestion des membres est réservée au SuperAdmin.
+  await masquer('Gestion', true);
+  assert.equal((await membre('agent-t', 'Gestionnaire', [], chef, {})).status, 403);
+  assert.equal((await membre('agent-t', 'Gestionnaire', ['Dossier'], undefined, {})).status, 200);
+  await masquer('Gestion', false);
+});
+
+test('the migration names a single first super admin', async () => {
+  const sql = fs.readFileSync(
+    path.join(__dirname, '../migrations/023_superadmin_modules_masques.sql'), 'utf8',
+  );
+  const choix = sql.slice(sql.indexOf('UPDATE utilisateurs'));
+  const client = await pool.connect();
+  const superAdmins = async () =>
+    (await client.query("SELECT id FROM utilisateurs WHERE role = 'SuperAdmin'")).rows.map((r) => r.id);
+  try {
+    await client.query('BEGIN');
+    await client.query("UPDATE utilisateurs SET role = 'Administrateur' WHERE role = 'SuperAdmin'");
+    await client.query(choix);
+    assert.deepEqual(await superAdmins(), ['admin']);
+    await client.query("UPDATE utilisateurs SET role = 'Administrateur' WHERE role = 'SuperAdmin'");
+    await client.query("UPDATE utilisateurs SET identifiant = 'SuperAdmin' WHERE id = 'chef'");
+    await client.query(choix);
+    assert.deepEqual(await superAdmins(), ['chef']);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 });
 
 test('the administrator deletes test data one item at a time', async () => {

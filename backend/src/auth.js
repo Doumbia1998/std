@@ -8,6 +8,8 @@ const MAX_FAILURES = 5;
 const LOCK_MINUTES = 15;
 const MIN_PASSWORD_LENGTH = 8;
 const ADMIN_ROLE = 'Administrateur';
+// Au-dessus de l'administrateur : il masque des modules et voit toujours tout.
+const SUPER_ADMIN_ROLE = 'SuperAdmin';
 const MODULES = [
   'Gestion',
   'Prestataire & Client',
@@ -55,6 +57,9 @@ function recordFailure(key) {
   failures.set(key, entry);
 }
 
+const isSuperAdmin = (user) => user.role === SUPER_ADMIN_ROLE;
+const isAdmin = (user) => user.role === ADMIN_ROLE || isSuperAdmin(user);
+
 const publicUser = (row) => ({
   id: row.id,
   nom: row.nom,
@@ -63,6 +68,17 @@ const publicUser = (row) => ({
   modules: row.modules,
   photo: row.photo ?? null,
 });
+
+// Utilisateur connecté, avec les modules qu'il peut vraiment ouvrir : ceux que
+// le SuperAdmin a masqués sont retirés, sauf pour lui.
+const sessionUser = (row, masques) =>
+  isSuperAdmin(row)
+    ? { ...publicUser(row), modules: MODULES, modulesInterdits: [] }
+    : {
+        ...publicUser(row),
+        modules: row.modules.filter((m) => !masques.includes(m)),
+        modulesInterdits: masques,
+      };
 
 async function login(pool, identifiant, motDePasse) {
   const key = normalizeLogin(identifiant);
@@ -96,7 +112,9 @@ async function login(pool, identifiant, motDePasse) {
     [hashToken(token), user.id, SESSION_HOURS],
   );
   await pool.query('DELETE FROM sessions WHERE expire_le < now()');
-  return { jeton: token, utilisateur: publicUser(user) };
+  const { rows: masques } = await pool.query('SELECT module FROM modules_masques');
+  const { modulesInterdits, ...utilisateur } = sessionUser(user, masques.map((m) => m.module));
+  return { jeton: token, utilisateur };
 }
 
 function requireAuth(pool) {
@@ -106,7 +124,7 @@ function requireAuth(pool) {
       const token = header.startsWith('Bearer ') ? header.slice(7) : '';
       if (!token) throw new ApiError(401, 'Session absente. Reconnectez-vous.');
       const { rows } = await pool.query(
-        `SELECT u.* FROM sessions s
+        `SELECT u.*, ARRAY(SELECT module FROM modules_masques) AS masques FROM sessions s
          JOIN utilisateurs u ON u.id = s.utilisateur_id
          WHERE s.jeton_hash = $1 AND s.expire_le > now()`,
         [hashToken(token)],
@@ -114,7 +132,7 @@ function requireAuth(pool) {
       if (rows.length === 0) {
         throw new ApiError(401, 'Session expirée. Reconnectez-vous.');
       }
-      req.user = publicUser(rows[0]);
+      req.user = sessionUser(rows[0], rows[0].masques);
       req.tokenHash = hashToken(token);
       next();
     } catch (error) {
@@ -123,21 +141,26 @@ function requireAuth(pool) {
   };
 }
 
-const isAdmin = (user) => user.role === ADMIN_ROLE;
-
-// Autorise l'administrateur, ou tout utilisateur ayant accès à l'un des modules donnés.
+// Autorise l'administrateur, ou tout utilisateur ayant accès à l'un des modules
+// donnés. Un module masqué n'ouvre plus rien, même à l'administrateur.
 function requireModule(...modules) {
   return (req, _res, next) => {
-    if (isAdmin(req.user) || modules.some((m) => req.user.modules.includes(m))) {
-      return next();
-    }
+    const { user } = req;
+    const ouverts = modules.filter((m) => !user.modulesInterdits.includes(m));
+    if (ouverts.some((m) => isAdmin(user) || user.modules.includes(m))) return next();
     next(forbidden(`Accès réservé au(x) module(s) : ${modules.join(', ')}.`));
   };
 }
 
 function requireAdmin(req, _res, next) {
-  if (isAdmin(req.user)) return next();
+  // Ces actions sont dans le module Gestion : masqué, il ne sert qu'au SuperAdmin.
+  if (isAdmin(req.user) && !req.user.modulesInterdits.includes('Gestion')) return next();
   next(forbidden('Réservé aux administrateurs.'));
+}
+
+function requireSuperAdmin(req, _res, next) {
+  if (isSuperAdmin(req.user)) return next();
+  next(forbidden('Réservé au SuperAdmin.'));
 }
 
 // Crée le premier compte « admin » si la base ne contient encore aucun utilisateur.
@@ -157,12 +180,13 @@ async function ensureInitialAdmin(pool, log = console.log) {
     `INSERT INTO utilisateurs (id, nom, identifiant, mot_de_passe_hash, role, modules)
      VALUES ('admin', 'Administrateur', 'admin', $1, $2, $3)
      ON CONFLICT DO NOTHING`,
-    [await hashPassword(password), ADMIN_ROLE, MODULES],
+    [await hashPassword(password), SUPER_ADMIN_ROLE, MODULES],
   );
 }
 
 module.exports = {
   ADMIN_ROLE,
+  SUPER_ADMIN_ROLE,
   MODULES,
   MIN_PASSWORD_LENGTH,
   hashPassword,
@@ -172,6 +196,8 @@ module.exports = {
   requireAuth,
   requireModule,
   requireAdmin,
+  requireSuperAdmin,
   isAdmin,
+  isSuperAdmin,
   ensureInitialAdmin,
 };
