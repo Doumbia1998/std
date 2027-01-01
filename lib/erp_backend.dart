@@ -259,6 +259,8 @@ abstract class ErpBackend {
   // Caisse : journaux des caisses (Direction), encaissements des clients,
   // paiement des bons, virements entre caisses et clôture du jour.
   Future<void> saveCaisseParametres(CaisseParametres parametres);
+  // Crée les comptes et journaux de caisse manquants, puis recharge les données.
+  Future<ErpData> preparerCaisses();
   // Ajoute le règlement client au dossier et renvoie le reçu de caisse.
   Future<CaisseMouvement> encaisser({
     required TransitDossier dossier,
@@ -831,6 +833,12 @@ class HttpErpBackend implements ErpBackend {
     '/caisse/parametres',
     {'principale': parametres.principale, 'depenses': parametres.depenses},
   );
+
+  @override
+  Future<ErpData> preparerCaisses() async {
+    await _send('POST', '/caisse/preparation', const {});
+    return reload();
+  }
 
   @override
   Future<CaisseMouvement> encaisser({
@@ -1762,6 +1770,36 @@ class MemoryErpBackend implements ErpBackend {
     caisseParametres
       ..principale = parametres.principale
       ..depenses = parametres.depenses;
+  }
+
+  @override
+  Future<ErpData> preparerCaisses() async {
+    for (final (code, intitule, compte) in [
+      ('CA', 'Caisse principale', '57110001'),
+      ('CAD', 'Caisse des dépenses', '57110004'),
+    ]) {
+      if (journaux.any((j) => j.code == code)) continue;
+      comptes.add(
+        PlanAccount(
+          id: 'compte-$compte',
+          code: compte,
+          libelle: intitule,
+          nature: 'Caisse',
+        ),
+      );
+      journaux.add(
+        JournalCode(
+          code: code,
+          intitule: intitule,
+          type: 'Caisse',
+          compteTresorerie: compte,
+        ),
+      );
+    }
+    caisseParametres
+      ..principale = 'CA'
+      ..depenses = 'CAD';
+    return reload();
   }
 
   @override

@@ -1058,6 +1058,24 @@ test('the cash desks collect invoices, pay vouchers, transfer and close the day'
   const encaisse = (id, body) => call('POST', '/caisse/encaissements', { id, dossierId: 'dc1', modePaiement: 'Espèces', ...body });
   // Sans journal de caisse choisi par la Direction, rien n'est possible.
   assert.equal((await encaisse('rc-0', { statut: 'Payé' })).status, 409);
+  // Préparation : crée ce qui manque, une seule fois, sans toucher à l'existant.
+  await call('PUT', '/caisse/parametres', { principale: '', depenses: 'CD' });
+  const avant = (await call('GET', '/donnees')).body;
+  assert.equal((await call('POST', '/caisse/preparation')).status, 200);
+  const pret = (await call('GET', '/donnees')).body;
+  assert.deepEqual(pret.caisse.parametres, { principale: 'CP', depenses: 'CD' }); // journal existant repris
+  for (const type of ['Ventes', 'Achats']) assert.ok(pret.journaux.some((j) => j.type === type));
+  assert.ok(pret.journaux.some((j) => j.type === 'Banque' && j.compteTresorerie));
+  for (const racine of ['411', '401', '585', '706000']) {
+    assert.ok(pret.comptes.some((c) => c.code.startsWith(racine)), racine);
+  }
+  for (const c of avant.comptes) assert.deepEqual(pret.comptes.find((x) => x.id === c.id), c);
+  for (const j of avant.journaux.filter((x) => x.compteTresorerie)) {
+    assert.deepEqual(pret.journaux.find((x) => x.code === j.code), j);
+  }
+  await call('POST', '/caisse/preparation');
+  const encore = (await call('GET', '/donnees')).body;
+  assert.deepEqual([encore.comptes, encore.journaux], [pret.comptes, pret.journaux]);
   assert.equal((await call('PUT', '/caisse/parametres', { principale: 'CP', depenses: 'CP' })).status, 400);
   assert.equal((await call('PUT', '/caisse/parametres', { principale: 'CP', depenses: 'CD' })).status, 200);
 

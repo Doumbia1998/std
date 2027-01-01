@@ -173,6 +173,24 @@ Future<void> _editCaisseParametres(BuildContext context) async {
     builder: (_) => const _CaisseParametresDialog(),
   );
   if (saved == null || !context.mounted) return;
+  // Réglages vides : la Direction a demandé la préparation automatique.
+  if (saved.principale.isEmpty) {
+    if (!await _persist(
+          context,
+          () async => _loadErpData(await erpBackend.preparerCaisses()),
+        ) ||
+        !context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Les caisses sont prêtes : ${_caisseParametres.principale} pour les encaissements, ${_caisseParametres.depenses} pour les dépenses.',
+        ),
+      ),
+    );
+    return;
+  }
   if (!await _persist(context, () => erpBackend.saveCaisseParametres(saved))) {
     return;
   }
@@ -194,6 +212,43 @@ class _CaisseParametresDialogState extends State<_CaisseParametresDialog> {
   late String? _depenses = _caisseParametres.depenses.isEmpty
       ? null
       : _caisseParametres.depenses;
+
+  // Il manque un journal, son compte, ou les comptes des clients et fournisseurs.
+  static bool get _incomplet =>
+      [_caisseParametres.principale, _caisseParametres.depenses].any(
+        (code) => !_journalCodes.any(
+          (j) => j.code == code && j.compteTresorerie.isNotEmpty,
+        ),
+      ) ||
+      [
+        '411',
+        '401',
+      ].any((racine) => !_planAccounts.any((a) => a.code.startsWith(racine)));
+
+  Widget _preparation(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 16),
+    padding: const EdgeInsets.all(12),
+    color: const Color(0xFFE3F2FD),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Il manque des données de base. L’application peut créer ce qui manque :\n'
+          '• les journaux des deux caisses, de la banque, des ventes et des achats\n'
+          '• les comptes clients, fournisseurs, achats, ventes et virements de fonds\n'
+          'Ce qui existe déjà ne change pas.',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          key: const ValueKey('caisse-preparer'),
+          onPressed: () => Navigator.pop(context, CaisseParametres()),
+          icon: const Icon(Icons.auto_fix_high_rounded),
+          label: const Text('Créer ce qui manque'),
+        ),
+      ],
+    ),
+  );
 
   Widget _picker(String label, String? value, ValueChanged<String?> onChanged) {
     final journals = _caisses;
@@ -220,26 +275,29 @@ class _CaisseParametresDialogState extends State<_CaisseParametresDialog> {
     title: const Text('Paramètres des caisses'),
     content: SizedBox(
       width: 440,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Choisissez le journal comptable de chaque caisse (codes journaux de type Caisse ou Banque).',
-            style: TextStyle(color: _gridMuted),
-          ),
-          const SizedBox(height: 14),
-          _picker(
-            'Caisse principale (encaissements)',
-            _principale,
-            (v) => setState(() => _principale = v),
-          ),
-          const SizedBox(height: 12),
-          _picker(
-            'Caisse des dépenses',
-            _depenses,
-            (v) => setState(() => _depenses = v),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_incomplet) _preparation(context),
+            const Text(
+              'Choisissez le journal comptable de chaque caisse (codes journaux de type Caisse ou Banque).',
+              style: TextStyle(color: _gridMuted),
+            ),
+            const SizedBox(height: 14),
+            _picker(
+              'Caisse principale',
+              _principale,
+              (v) => setState(() => _principale = v),
+            ),
+            const SizedBox(height: 12),
+            _picker(
+              'Caisse des dépenses',
+              _depenses,
+              (v) => setState(() => _depenses = v),
+            ),
+          ],
+        ),
       ),
     ),
     actions: [
