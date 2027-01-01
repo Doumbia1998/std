@@ -16,6 +16,7 @@ import 'package:intl/intl.dart';
 import 'erp_backend.dart';
 import 'facture_groupee_pdf.dart';
 import 'file_saver.dart';
+import 'mention_mld.dart';
 import 'models.dart';
 
 export 'erp_backend.dart' show ErpBackend, MemoryErpBackend, erpBackend;
@@ -395,156 +396,193 @@ class _LoginPageState extends State<LoginPage> {
             end: Alignment.bottomRight,
           ),
         ),
-        child: Center(
-          child: SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 450),
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Card(
-                  elevation: 15,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(25),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 30,
-                      vertical: 30,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Image.asset(
-                          'assets/logo.png',
-                          height: 150,
-                          semanticLabel: 'Sylla Transit Dakar',
-                          errorBuilder: (context, error, stackTrace) =>
-                              const Icon(
-                                Icons.local_shipping_rounded,
-                                size: 80,
-                                color: Color(0xFF1A237E),
-                              ),
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 450),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Card(
+                        elevation: 15,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(25),
                         ),
-                        const SizedBox(height: 15),
-                        const Text(
-                          "ESPACE GESTION",
-                          style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF1A237E),
-                            letterSpacing: 1.2,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 30,
+                            vertical: 30,
                           ),
-                        ),
-                        const Text(
-                          "SYLLA TRANSIT DAKAR",
-                          style: TextStyle(fontSize: 14, color: Colors.grey),
-                        ),
-                        const SizedBox(height: 30),
-                        // Le navigateur propose d'enregistrer puis remplit
-                        // automatiquement l'identifiant et le mot de passe.
-                        AutofillGroup(
                           child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              TextField(
-                                controller: _userCtrl,
-                                autofillHints: const [AutofillHints.username],
-                                textInputAction: TextInputAction.next,
-                                decoration: InputDecoration(
-                                  labelText: "Utilisateur",
-                                  prefixIcon: const Icon(Icons.person_outline),
-                                  filled: true,
-                                  fillColor: Colors.grey[50],
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(15),
-                                    borderSide: BorderSide(
-                                      color: Colors.grey.shade300,
-                                    ),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(15),
-                                    borderSide: const BorderSide(
+                              Image.asset(
+                                'assets/logo.png',
+                                height: 150,
+                                semanticLabel: 'Sylla Transit Dakar',
+                                errorBuilder: (context, error, stackTrace) =>
+                                    const Icon(
+                                      Icons.local_shipping_rounded,
+                                      size: 80,
                                       color: Color(0xFF1A237E),
-                                      width: 2,
                                     ),
-                                  ),
+                              ),
+                              const SizedBox(height: 15),
+                              const Text(
+                                "ESPACE GESTION",
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1A237E),
+                                  letterSpacing: 1.2,
                                 ),
                               ),
-                              const SizedBox(height: 20),
-                              TextField(
-                                controller: _passCtrl,
-                                obscureText: _obscure,
-                                autofillHints: const [AutofillHints.password],
-                                onSubmitted: (_) => _login(),
-                                decoration: InputDecoration(
-                                  labelText: "Mot de passe",
-                                  prefixIcon: const Icon(Icons.lock_outline),
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      _obscure
-                                          ? Icons.visibility_off
-                                          : Icons.visibility,
+                              const Text(
+                                "SYLLA TRANSIT DAKAR",
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                              const SizedBox(height: 30),
+                              // Le navigateur propose d'enregistrer puis remplit
+                              // automatiquement l'identifiant et le mot de passe.
+                              AutofillGroup(
+                                child: Column(
+                                  children: [
+                                    TextField(
+                                      controller: _userCtrl,
+                                      autofillHints: const [
+                                        AutofillHints.username,
+                                      ],
+                                      textInputAction: TextInputAction.next,
+                                      decoration: InputDecoration(
+                                        labelText: "Utilisateur",
+                                        prefixIcon: const Icon(
+                                          Icons.person_outline,
+                                        ),
+                                        filled: true,
+                                        fillColor: Colors.grey[50],
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            15,
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: Colors.grey.shade300,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            15,
+                                          ),
+                                          borderSide: const BorderSide(
+                                            color: Color(0xFF1A237E),
+                                            width: 2,
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                    onPressed: () =>
-                                        setState(() => _obscure = !_obscure),
-                                  ),
-                                  filled: true,
-                                  fillColor: Colors.grey[50],
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(15),
-                                    borderSide: BorderSide(
-                                      color: Colors.grey.shade300,
+                                    const SizedBox(height: 20),
+                                    TextField(
+                                      controller: _passCtrl,
+                                      obscureText: _obscure,
+                                      autofillHints: const [
+                                        AutofillHints.password,
+                                      ],
+                                      onSubmitted: (_) => _login(),
+                                      decoration: InputDecoration(
+                                        labelText: "Mot de passe",
+                                        prefixIcon: const Icon(
+                                          Icons.lock_outline,
+                                        ),
+                                        suffixIcon: IconButton(
+                                          icon: Icon(
+                                            _obscure
+                                                ? Icons.visibility_off
+                                                : Icons.visibility,
+                                          ),
+                                          onPressed: () => setState(
+                                            () => _obscure = !_obscure,
+                                          ),
+                                        ),
+                                        filled: true,
+                                        fillColor: Colors.grey[50],
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            15,
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: Colors.grey.shade300,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            15,
+                                          ),
+                                          borderSide: const BorderSide(
+                                            color: Color(0xFF1A237E),
+                                            width: 2,
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(15),
-                                    borderSide: const BorderSide(
-                                      color: Color(0xFF1A237E),
-                                      width: 2,
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 35),
+                              SizedBox(
+                                width: double.infinity,
+                                height: 55,
+                                child: ElevatedButton(
+                                  onPressed: _login,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF1A237E),
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(15),
                                     ),
+                                    elevation: 5,
                                   ),
+                                  child: _loading
+                                      ? const SizedBox.square(
+                                          dimension: 24,
+                                          child: CircularProgressIndicator(
+                                            color: Colors.white,
+                                            strokeWidth: 3,
+                                          ),
+                                        )
+                                      : const Text(
+                                          "SE CONNECTER",
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 35),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 55,
-                          child: ElevatedButton(
-                            onPressed: _login,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF1A237E),
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(15),
-                              ),
-                              elevation: 5,
-                            ),
-                            child: _loading
-                                ? const SizedBox.square(
-                                    dimension: 24,
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 3,
-                                    ),
-                                  )
-                                : const Text(
-                                    "SE CONNECTER",
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
+            const SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Text(
+                  mentionMld,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -5124,9 +5162,11 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
         footer: (context) => pw.Container(
           alignment: pw.Alignment.centerRight,
           margin: const pw.EdgeInsets.only(top: 14),
-          child: pw.Text(
-            'Saisi par : ${widget.userDisplayName}    ·    Page ${context.pageNumber}/${context.pagesCount}',
-            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+          child: piedMld(
+            pw.Text(
+              'Saisi par : ${widget.userDisplayName}    ·    Page ${context.pageNumber}/${context.pagesCount}',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            ),
           ),
         ),
       ),
@@ -5670,72 +5710,85 @@ class _DetailsDossierPageState extends State<DetailsDossierPage> {
     pdf.addPage(
       pw.Page(
         build: (c) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            pw.Header(
-              level: 0,
-              text:
-                  "SYLLA TRANSIT DAKAR - RAPPORT DOSSIER ${widget.dossier.numDossier}",
-            ),
-            pw.Text("Client: ${widget.dossier.client.nom}"),
-            if (widget.dossier.prestataire != null)
-              pw.Text(
-                "Prestataire affecté: ${widget.dossier.prestataire!.entreprise}",
-              ),
-            pw.Text(
-              "BL: ${widget.dossier.numBL} | LB: ${widget.dossier.numLB}",
-            ),
-            pw.SizedBox(height: 20),
-            pw.Text(
-              "Facture Client ${widget.dossier.factureClient.reference} — ${widget.dossier.factureClient.statut}: ${formatCurrency(widget.dossier.factureClient.montant)} FCFA",
-            ),
-            pw.Text(
-              "Facture Prestataire ${widget.dossier.facturePrestataire.reference} — ${widget.dossier.facturePrestataire.statut}: ${formatCurrency(widget.dossier.facturePrestataire.montant)} FCFA",
-            ),
-            pw.Text(
-              "Compte client — facturé: ${formatCurrency(widget.dossier.totalFacturesClient)} FCFA, réglé: ${formatCurrency(widget.dossier.totalReglementsClient)} FCFA, solde: ${formatCurrency(widget.dossier.soldeClient)} FCFA",
-            ),
-            if (widget.dossier.prestataire != null)
-              pw.Text(
-                "Compte prestataire — facturé: ${formatCurrency(widget.dossier.totalFacturesPrestataire)} FCFA, avances: ${formatCurrency(widget.dossier.totalAvancesPrestataire)} FCFA, payé: ${formatCurrency(widget.dossier.totalReglementsPrestataire)} FCFA, solde: ${formatCurrency(widget.dossier.soldePrestataire)} FCFA",
-              ),
-            pw.SizedBox(height: 12),
-            pw.Text("Historique des opérations"),
-            pw.Table.fromTextArray(
-              headers: ['Date', 'Opération', 'Détail', 'Montant'],
-              data: widget.dossier.operations
-                  .map(
-                    (entry) => [
-                      entry.date,
-                      _operationLabel(entry.type),
-                      entry.titre,
-                      formatCurrency(entry.montant),
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Header(
+                    level: 0,
+                    text:
+                        "SYLLA TRANSIT DAKAR - RAPPORT DOSSIER ${widget.dossier.numDossier}",
+                  ),
+                  pw.Text("Client: ${widget.dossier.client.nom}"),
+                  if (widget.dossier.prestataire != null)
+                    pw.Text(
+                      "Prestataire affecté: ${widget.dossier.prestataire!.entreprise}",
+                    ),
+                  pw.Text(
+                    "BL: ${widget.dossier.numBL} | LB: ${widget.dossier.numLB}",
+                  ),
+                  pw.SizedBox(height: 20),
+                  pw.Text(
+                    "Facture Client ${widget.dossier.factureClient.reference} — ${widget.dossier.factureClient.statut}: ${formatCurrency(widget.dossier.factureClient.montant)} FCFA",
+                  ),
+                  pw.Text(
+                    "Facture Prestataire ${widget.dossier.facturePrestataire.reference} — ${widget.dossier.facturePrestataire.statut}: ${formatCurrency(widget.dossier.facturePrestataire.montant)} FCFA",
+                  ),
+                  pw.Text(
+                    "Compte client — facturé: ${formatCurrency(widget.dossier.totalFacturesClient)} FCFA, réglé: ${formatCurrency(widget.dossier.totalReglementsClient)} FCFA, solde: ${formatCurrency(widget.dossier.soldeClient)} FCFA",
+                  ),
+                  if (widget.dossier.prestataire != null)
+                    pw.Text(
+                      "Compte prestataire — facturé: ${formatCurrency(widget.dossier.totalFacturesPrestataire)} FCFA, avances: ${formatCurrency(widget.dossier.totalAvancesPrestataire)} FCFA, payé: ${formatCurrency(widget.dossier.totalReglementsPrestataire)} FCFA, solde: ${formatCurrency(widget.dossier.soldePrestataire)} FCFA",
+                    ),
+                  pw.SizedBox(height: 12),
+                  pw.Text("Historique des opérations"),
+                  pw.Table.fromTextArray(
+                    headers: ['Date', 'Opération', 'Détail', 'Montant'],
+                    data: widget.dossier.operations
+                        .map(
+                          (entry) => [
+                            entry.date,
+                            _operationLabel(entry.type),
+                            entry.titre,
+                            formatCurrency(entry.montant),
+                          ],
+                        )
+                        .toList(),
+                  ),
+                  pw.SizedBox(height: 20),
+                  pw.Table.fromTextArray(
+                    headers: [
+                      'Date',
+                      'Frais du dossier',
+                      'Catégorie',
+                      'Montant',
                     ],
-                  )
-                  .toList(),
-            ),
-            pw.SizedBox(height: 20),
-            pw.Table.fromTextArray(
-              headers: ['Date', 'Frais du dossier', 'Catégorie', 'Montant'],
-              data: widget.dossier.depenses
-                  .map(
-                    (e) => [
-                      e.date,
-                      e.titre,
-                      e.categorie,
-                      formatCurrency(e.montant),
-                    ],
-                  )
-                  .toList(),
-            ),
-            pw.Divider(),
-            pw.Align(
-              alignment: pw.Alignment.centerRight,
-              child: pw.Text(
-                "TOTAL DES DÉPENSES: ${formatCurrency(widget.dossier.totalDepenses)} FCFA",
-                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    data: widget.dossier.depenses
+                        .map(
+                          (e) => [
+                            e.date,
+                            e.titre,
+                            e.categorie,
+                            formatCurrency(e.montant),
+                          ],
+                        )
+                        .toList(),
+                  ),
+                  pw.Divider(),
+                  pw.Align(
+                    alignment: pw.Alignment.centerRight,
+                    child: pw.Text(
+                      "TOTAL DES DÉPENSES: ${formatCurrency(widget.dossier.totalDepenses)} FCFA",
+                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    ),
+                  ),
+                ],
               ),
             ),
+            piedMld(),
           ],
         ),
       ),

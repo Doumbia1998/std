@@ -845,9 +845,11 @@ class _CashControlPageState extends State<CashControlPage> {
         footer: (context) => pw.Container(
           alignment: pw.Alignment.centerRight,
           margin: const pw.EdgeInsets.only(top: 8),
-          child: pw.Text(
-            'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
-            style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+          child: piedMld(
+            pw.Text(
+              'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
+              style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+            ),
           ),
         ),
         build: (context) => [

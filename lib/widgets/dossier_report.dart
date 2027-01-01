@@ -344,9 +344,11 @@ Future<void> _printDossierReport(List<_DossierBilan> bilans) async {
       ),
       footer: (context) => pw.Container(
         alignment: pw.Alignment.centerRight,
-        child: pw.Text(
-          'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
-          style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+        child: piedMld(
+          pw.Text(
+            'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
+            style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+          ),
         ),
       ),
       build: (context) => [

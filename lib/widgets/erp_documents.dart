@@ -209,10 +209,12 @@ Future<void> _printDocument(
       footer: (context) => pw.Container(
         alignment: pw.Alignment.centerRight,
         margin: const pw.EdgeInsets.only(top: 10),
-        child: pw.Text(
-          'Édité le ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}'
-          '${author.isEmpty ? '' : ' par $author'} · Page ${context.pageNumber}/${context.pagesCount}',
-          style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
+        child: piedMld(
+          pw.Text(
+            'Édité le ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}'
+            '${author.isEmpty ? '' : ' par $author'} · Page ${context.pageNumber}/${context.pagesCount}',
+            style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
+          ),
         ),
       ),
     ),

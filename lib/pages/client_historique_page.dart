@@ -333,6 +333,7 @@ class _ClientHistoriquePageState extends State<ClientHistoriquePage> {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(28),
+        footer: (_) => piedMld(),
         build: (context) => [
           pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
