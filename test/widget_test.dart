@@ -103,10 +103,10 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), 'mauvais');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     expect(find.text('Identifiant ou mot de passe incorrect.'), findsOneWidget);
-    expect(find.text('SE CONNECTER'), findsOneWidget);
+    expect(find.text('Se connecter'), findsOneWidget);
   });
 
   testWidgets('ERP modules expose their pages from the top dropdowns', (
@@ -121,7 +121,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
 
     expect(find.text('Tableau de bord'), findsOneWidget);
@@ -477,7 +477,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Ouvrir les modules'));
@@ -679,7 +679,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byTooltip('Factures'));
     await tester.tap(find.byTooltip('Factures'));
@@ -1228,7 +1228,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
 
     Future<void> open(String item) async {
@@ -1439,7 +1439,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
 
     Future<void> open(String module, String item) async {
@@ -1615,7 +1615,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.byTooltip('Transport'));
@@ -1774,7 +1774,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byTooltip('Factures'));
     await tester.tap(find.byTooltip('Factures'));
@@ -2007,7 +2007,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     Future<void> ouvrir(List<String> menu) async {
       await tester.tap(find.byTooltip('Ouvrir les modules'));
@@ -2121,7 +2121,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
 
     Future<void> open(String item) async {
@@ -2421,7 +2421,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     // Les règlements transporteurs sont dans Comptabilité > Règlement.
     await tester.ensureVisible(find.byTooltip('Comptabilité'));
@@ -2508,7 +2508,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     final ca = tester.getTopLeft(find.text('Chiffre d’affaires'));
     final enc = tester.getTopLeft(find.text('Encaissements'));
@@ -2560,7 +2560,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byTooltip('Prestataire & Client'));
     await tester.tap(find.byTooltip('Prestataire & Client'));
@@ -2608,7 +2608,7 @@ void main() {
       await tester.pumpWidget(TransitTrackerApp(key: UniqueKey()));
       await tester.enterText(find.byType(TextField).at(0), login);
       await tester.enterText(find.byType(TextField).at(1), '1234');
-      await tester.tap(find.text('SE CONNECTER'));
+      await tester.tap(find.text('Se connecter'));
       await tester.pumpAndSettle();
     }
 
@@ -2691,7 +2691,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Gestion'));
     await tester.pumpAndSettle();
@@ -2784,7 +2784,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Factures'));
     await tester.pumpAndSettle();
@@ -2946,7 +2946,7 @@ void main() {
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('SE CONNECTER'));
+    await tester.tap(find.text('Se connecter'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byTooltip('Suivi logistique'));
     await tester.tap(find.byTooltip('Suivi logistique'));

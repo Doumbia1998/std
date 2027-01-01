@@ -11,12 +11,15 @@ void main() {
   ) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    for (final size in const [Size(1280, 800), Size(360, 640)]) {
+    for (final size in const [Size(1280, 800), Size(390, 844)]) {
       tester.view.physicalSize = size;
       await tester.pumpWidget(const MaterialApp(home: LoginPage()));
       final mention = tester.getRect(find.text(mentionMld));
       expect(mention.bottom, closeTo(size.height - 16, 1));
-      expect(mention.center.dx, closeTo(size.width / 2, 1));
+      // Centrée sous le formulaire, à droite de l'illustration sur ordinateur.
+      final bouton = tester.getRect(find.text('Se connecter'));
+      expect(mention.center.dx, closeTo(bouton.center.dx, 1));
+      expect(mention.top, greaterThan(bouton.bottom));
     }
   });
 
