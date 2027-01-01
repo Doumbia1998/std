@@ -2473,7 +2473,7 @@ Future<void> _printFactureAgent(FactureAgent f) async {
   final withT1 = modulesAvecT1.contains(f.module);
   final doc = pw.Document(
     title: 'Facture ${f.reference}',
-    author: 'Sylla Transit & Transport',
+    author: 'Sylla Transit Dakar',
   );
   final headers = [
     'Départ',
@@ -2508,15 +2508,15 @@ Future<void> _printFactureAgent(FactureAgent f) async {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'STT',
+                  'SYLLA TRANSIT DAKAR',
                   style: pw.TextStyle(
                     color: _pdfPrimary,
-                    fontSize: 18,
+                    fontSize: 13,
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
                 pw.Text(
-                  'SYLLA TRANSIT & TRANSPORT',
+                  'Transit · Transport · Logistique',
                   style: const pw.TextStyle(fontSize: 8),
                 ),
                 pw.Text(
@@ -2543,7 +2543,7 @@ Future<void> _printFactureAgent(FactureAgent f) async {
                 pw.Text(
                   f.estPayee
                       ? 'SOLDÉE le ${f.dernierReglement}'
-                      : 'Non soldée • reliquat ${formatCurrency(f.reliquat)} FCFA',
+                      : 'Non soldée · reliquat ${formatCurrency(f.reliquat)} FCFA',
                   style: pw.TextStyle(
                     fontSize: 9,
                     fontWeight: pw.FontWeight.bold,
@@ -2560,7 +2560,7 @@ Future<void> _printFactureAgent(FactureAgent f) async {
       footer: (context) => pw.Container(
         alignment: pw.Alignment.centerRight,
         child: pw.Text(
-          'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
+          'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
           style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
         ),
       ),

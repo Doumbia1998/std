@@ -318,7 +318,7 @@ class TransitTrackerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'SYLLA TRANSIT & TRANSPORT',
+      title: 'SYLLA TRANSIT DAKAR',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1A237E)),
         useMaterial3: true,
@@ -429,7 +429,7 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ),
                         const Text(
-                          "SYLLA TRANSIT & TRANSPORT",
+                          "SYLLA TRANSIT DAKAR",
                           style: TextStyle(fontSize: 14, color: Colors.grey),
                         ),
                         const SizedBox(height: 30),
@@ -3014,7 +3014,7 @@ class _PrestatairesPageState extends State<PrestatairesPage> {
                               subtitle: Padding(
                                 padding: const EdgeInsets.only(top: 7),
                                 child: Text(
-                                  '${prestataire.type} • ${prestataire.villePort}, ${prestataire.pays}\n'
+                                  '${prestataire.type == typeFlotteStt ? 'Nos camions' : prestataire.type} • ${prestataire.villePort}, ${prestataire.pays}\n'
                                   '${prestataire.contact} • ${prestataire.telephone}\n'
                                   '${prestataire.services}\n'
                                   'Compte fournisseur : ${prestataire.compteComptable}',
@@ -4869,7 +4869,7 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'SYLLA TRANSIT & TRANSPORT',
+                  'SYLLA TRANSIT DAKAR',
                   style: pw.TextStyle(
                     color: PdfColors.white,
                     fontSize: 18,
@@ -4982,7 +4982,7 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
           alignment: pw.Alignment.centerRight,
           margin: const pw.EdgeInsets.only(top: 14),
           child: pw.Text(
-            'Saisi par : ${widget.userDisplayName}    •    Page ${context.pageNumber}/${context.pagesCount}',
+            'Saisi par : ${widget.userDisplayName}    ·    Page ${context.pageNumber}/${context.pagesCount}',
             style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
           ),
         ),
@@ -5532,7 +5532,7 @@ class _DetailsDossierPageState extends State<DetailsDossierPage> {
             pw.Header(
               level: 0,
               text:
-                  "SYLLA TRANSIT - RAPPORT DOSSIER ${widget.dossier.numDossier}",
+                  "SYLLA TRANSIT DAKAR - RAPPORT DOSSIER ${widget.dossier.numDossier}",
             ),
             pw.Text("Client: ${widget.dossier.client.nom}"),
             if (widget.dossier.prestataire != null)

@@ -2352,7 +2352,7 @@ class _ReleveCaissePageState extends State<ReleveCaissePage> {
         'Période du ${_start == null ? '…' : _dateFormat.format(_start!)} au ${_end == null ? '…' : _dateFormat.format(_end!)}';
     final doc = pw.Document(
       title: 'Relevé de caisse',
-      author: 'Sylla Transit & Transport',
+      author: 'Sylla Transit Dakar',
     );
     doc.addPage(
       pw.MultiPage(
@@ -2372,15 +2372,15 @@ class _ReleveCaissePageState extends State<ReleveCaissePage> {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'STT',
+                      'SYLLA TRANSIT DAKAR',
                       style: pw.TextStyle(
                         color: _pdfPrimary,
-                        fontSize: 18,
+                        fontSize: 13,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
                     pw.Text(
-                      'SYLLA TRANSIT & TRANSPORT',
+                      'Transit · Transport · Logistique',
                       style: const pw.TextStyle(fontSize: 8),
                     ),
                     pw.Text(
@@ -2408,7 +2408,7 @@ class _ReleveCaissePageState extends State<ReleveCaissePage> {
           alignment: pw.Alignment.centerRight,
           margin: const pw.EdgeInsets.only(top: 8),
           child: pw.Text(
-            'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
+            'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
           ),
         ),
@@ -2497,7 +2497,7 @@ Future<void> _printRecuCaisse(CaisseMouvement recu) async {
   final alimentation = recu.type == CaisseMouvement.alimentation;
   final doc = pw.Document(
     title: 'Reçu de caisse ${recu.recu}',
-    author: 'Sylla Transit & Transport',
+    author: 'Sylla Transit Dakar',
   );
   doc.addPage(
     pw.Page(
@@ -2517,15 +2517,15 @@ Future<void> _printRecuCaisse(CaisseMouvement recu) async {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'STT',
+                    'SYLLA TRANSIT DAKAR',
                     style: pw.TextStyle(
                       color: _pdfPrimary,
-                      fontSize: 16,
+                      fontSize: 13,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                   pw.Text(
-                    'SYLLA TRANSIT & TRANSPORT',
+                    'Transit · Transport · Logistique',
                     style: const pw.TextStyle(fontSize: 7),
                   ),
                 ],
@@ -2625,7 +2625,7 @@ Future<void> _printEtatImpayes(List<TransitDossier> rows, String filter) async {
   final logo = await _loadPdfLogo();
   final doc = pw.Document(
     title: 'État des impayés',
-    author: 'Sylla Transit & Transport',
+    author: 'Sylla Transit Dakar',
   );
   double sum(double Function(TransitDossier) f) =>
       rows.fold(0, (s, d) => s + f(d));
@@ -2646,19 +2646,19 @@ Future<void> _printEtatImpayes(List<TransitDossier> rows, String filter) async {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'STT',
+                  'SYLLA TRANSIT DAKAR',
                   style: pw.TextStyle(
                     color: _pdfPrimary,
-                    fontSize: 18,
+                    fontSize: 13,
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
                 pw.Text(
-                  'SYLLA TRANSIT & TRANSPORT',
+                  'Transit · Transport · Logistique',
                   style: const pw.TextStyle(fontSize: 8),
                 ),
                 pw.Text(
-                  'Factures : $filter • au $_todayFr',
+                  'Factures : $filter · au $_todayFr',
                   style: const pw.TextStyle(fontSize: 9),
                 ),
               ],
@@ -2750,7 +2750,7 @@ Widget _lignesBon(BonCaisse bon) {
                       ? [
                           l.plaque,
                           l.proprietaire == 'STT'
-                              ? 'STT'
+                              ? 'Nos camions'
                               : _partnerLabel(l.transporteurId),
                           _dossierById(l.dossierId)?.numDossier ?? '',
                           l.chauffeur,

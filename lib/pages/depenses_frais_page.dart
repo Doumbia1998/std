@@ -44,7 +44,7 @@ class _CamionDossier {
   String get proprietaire => plaque.isEmpty
       ? ''
       : estStt
-      ? 'STT (nos camions)'
+      ? 'Nos camions'
       : _partnerLabel(transporteurId);
 }
 
@@ -295,7 +295,7 @@ class _PaiementFraisPageState extends State<PaiementFraisPage> {
                   ),
                   ErpActionButton(
                     key: const ValueKey('fleet-manage'),
-                    label: 'Nos camions (STT)',
+                    label: 'Nos camions',
                     icon: Icons.local_shipping_rounded,
                     onPressed: _manageFleet,
                   ),
@@ -669,7 +669,7 @@ class _BonFraisDialogState extends State<_BonFraisDialog> {
                       key: const ValueKey('voucher-add-stt'),
                       onPressed: _addSttTruck,
                       icon: const Icon(Icons.add_road_rounded),
-                      label: const Text('Ajouter un camion STT'),
+                      label: const Text('Ajouter un de nos camions'),
                     ),
                   ],
                 ),
@@ -732,7 +732,7 @@ class _BonFraisDialogState extends State<_BonFraisDialog> {
           child: Text(
             [
               line.plaque.isEmpty ? 'Sans camion' : line.plaque,
-              if (line.proprietaire == 'STT') 'STT',
+              if (line.proprietaire == 'STT') 'Notre camion',
               if (line.dossier != null) line.dossier!.numDossier,
               if (line.chauffeur.isNotEmpty) line.chauffeur,
             ].join(' • '),
@@ -799,9 +799,9 @@ class _BonFraisDialogState extends State<_BonFraisDialog> {
     if (fleet == null || fleet.vehicules.isEmpty) {
       await _showInfoAlert(
         context,
-        title: 'Aucun camion STT',
+        title: 'Aucun camion enregistré',
         message:
-            'Enregistrez d’abord nos camions avec le bouton « Nos camions (STT) ».',
+            'Enregistrez d’abord nos camions avec le bouton « Nos camions ».',
       );
       return;
     }
@@ -875,7 +875,7 @@ class _PickSttTruckDialogState extends State<_PickSttTruckDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Camion STT (livraison)'),
+    title: const Text('Notre camion (livraison)'),
     content: SizedBox(
       width: 380,
       child: Column(
@@ -938,7 +938,7 @@ class _PickSttTruckDialogState extends State<_PickSttTruckDialog> {
   );
 }
 
-// Nos camions (flotte STT) : plaque, chauffeur, téléphone.
+// Nos camions : plaque, chauffeur, téléphone.
 class _FlotteSttDialog extends StatefulWidget {
   const _FlotteSttDialog();
 
@@ -966,7 +966,7 @@ class _FlotteSttDialogState extends State<_FlotteSttDialog> {
     final created = fleet == null;
     fleet ??= Prestataire(
       id: newLocalId('prest'),
-      entreprise: 'STT – FLOTTE PROPRE',
+      entreprise: 'SYLLA TRANSIT DAKAR - NOS CAMIONS',
       type: typeFlotteStt,
       pays: 'Mali',
       villePort: '',
@@ -1025,7 +1025,7 @@ class _FlotteSttDialogState extends State<_FlotteSttDialog> {
   Widget build(BuildContext context) {
     final trucks = _flotteStt?.vehicules ?? const <Vehicule>[];
     return AlertDialog(
-      title: const Text('Nos camions (flotte STT)'),
+      title: const Text('Nos camions'),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -1037,7 +1037,7 @@ class _FlotteSttDialogState extends State<_FlotteSttDialog> {
                 const Padding(
                   padding: EdgeInsets.only(bottom: 10),
                   child: Text(
-                    'Aucun camion STT pour le moment.',
+                    'Aucun camion enregistré pour le moment.',
                     style: TextStyle(color: _gridMuted),
                   ),
                 ),
@@ -1557,7 +1557,7 @@ Future<void> _printBonCaisse(BonCaisse bon) async {
   final logo = await _loadPdfLogo();
   final doc = pw.Document(
     title: 'Bon de caisse ${bon.reference}',
-    author: 'Sylla Transit & Transport',
+    author: 'Sylla Transit Dakar',
   );
   final camions = bon.categorie == BonCaisse.fraisCamion;
   String dossier(String id) =>
@@ -1580,15 +1580,15 @@ Future<void> _printBonCaisse(BonCaisse bon) async {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'STT',
+                    'SYLLA TRANSIT DAKAR',
                     style: pw.TextStyle(
                       color: _pdfPrimary,
-                      fontSize: 18,
+                      fontSize: 13,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                   pw.Text(
-                    'SYLLA TRANSIT & TRANSPORT',
+                    'Transit · Transport · Logistique',
                     style: const pw.TextStyle(fontSize: 8),
                   ),
                 ],
@@ -1652,13 +1652,13 @@ Future<void> _printBonCaisse(BonCaisse bon) async {
                     ? [
                         l.plaque,
                         l.proprietaire == 'STT'
-                            ? 'STT'
+                            ? 'Nos camions'
                             : _partnerLabel(l.transporteurId),
                         dossier(l.dossierId),
                         [
                           l.chauffeur,
                           l.telephone,
-                        ].where((s) => s.isNotEmpty).join(' • '),
+                        ].where((s) => s.isNotEmpty).join(' · '),
                         l.libelle.isEmpty
                             ? _typeFraisLabel(l.typeFraisId)
                             : l.libelle,

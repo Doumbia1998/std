@@ -276,7 +276,7 @@ Future<void> _printDossierReport(List<_DossierBilan> bilans) async {
   final now = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
   final doc = pw.Document(
     title: 'Rapport de dossier',
-    author: 'Sylla Transit & Transport',
+    author: 'Sylla Transit Dakar',
   );
   String money(double value) => formatCurrency(value);
   final ca = bilans.fold<double>(0, (s, b) => s + b.chiffreAffaires);
@@ -302,15 +302,15 @@ Future<void> _printDossierReport(List<_DossierBilan> bilans) async {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'STT',
+                  'SYLLA TRANSIT DAKAR',
                   style: pw.TextStyle(
                     color: _pdfPrimary,
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
                 pw.Text(
-                  'SYLLA TRANSIT & TRANSPORT',
+                  'Transit · Transport · Logistique',
                   style: const pw.TextStyle(fontSize: 8),
                 ),
               ],
@@ -340,7 +340,7 @@ Future<void> _printDossierReport(List<_DossierBilan> bilans) async {
       footer: (context) => pw.Container(
         alignment: pw.Alignment.centerRight,
         child: pw.Text(
-          'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
+          'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
           style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
         ),
       ),
@@ -399,7 +399,7 @@ List<pw.Widget> _dossierReportSection(_DossierBilan b, bool newPage) {
         borderRadius: pw.BorderRadius.circular(6),
       ),
       child: pw.Text(
-        'Dossier ${d.numDossier} • ${d.client.nom}',
+        'Dossier ${d.numDossier} · ${d.client.nom}',
         style: pw.TextStyle(
           color: PdfColors.white,
           fontSize: 12,

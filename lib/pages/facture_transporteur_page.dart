@@ -808,7 +808,7 @@ class _FactureTransporteurPageState extends State<FactureTransporteurPage> {
     final logo = await _loadPdfLogo();
     final doc = pw.Document(
       title: 'Facture ${f.reference}',
-      author: 'Sylla Transit & Transport',
+      author: 'Sylla Transit Dakar',
     );
     doc.addPage(
       pw.MultiPage(
@@ -827,19 +827,19 @@ class _FactureTransporteurPageState extends State<FactureTransporteurPage> {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'STT',
+                    'SYLLA TRANSIT DAKAR',
                     style: pw.TextStyle(
                       color: _pdfPrimary,
-                      fontSize: 18,
+                      fontSize: 13,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                   pw.Text(
-                    'SYLLA TRANSIT & TRANSPORT',
+                    'Transit · Transport · Logistique',
                     style: const pw.TextStyle(fontSize: 8),
                   ),
                   pw.Text(
-                    'Transporteur : ${_partnerName(f.transporteurId)}  •  Camion : ${f.plaque}',
+                    'Transporteur : ${_partnerName(f.transporteurId)}  ·  Camion : ${f.plaque}',
                     style: const pw.TextStyle(fontSize: 9),
                   ),
                 ],
@@ -867,7 +867,7 @@ class _FactureTransporteurPageState extends State<FactureTransporteurPage> {
         footer: (context) => pw.Container(
           alignment: pw.Alignment.centerRight,
           child: pw.Text(
-            'Sylla Transit & Transport  |  Page ${context.pageNumber}/${context.pagesCount}',
+            'Sylla Transit Dakar  |  Page ${context.pageNumber}/${context.pagesCount}',
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
           ),
         ),
