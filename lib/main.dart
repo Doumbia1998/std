@@ -5030,6 +5030,7 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
   Future<void> _printInvoice() async {
     final isProvider = !_isClient;
     final pdf = pw.Document();
+    final logo = _isClient ? await _loadPdfLogo() : null;
     final recipient = isProvider
         ? (_selectedPrestataire?.entreprise ??
               widget.dossier.prestataire?.entreprise ??
@@ -5046,29 +5047,35 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
               color: isProvider ? PdfColors.teal900 : PdfColors.indigo900,
               borderRadius: pw.BorderRadius.circular(8),
             ),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
+            child: pw.Row(
+              mainAxisSize: pw.MainAxisSize.min,
               children: [
-                pw.Text(
-                  'SYLLA TRANSIT DAKAR',
-                  style: pw.TextStyle(
-                    color: PdfColors.white,
-                    fontSize: 18,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 4),
-                pw.Text(
-                  switch (widget.kind) {
-                    DossierInvoiceKind.client => 'FACTURE CLIENT',
-                    DossierInvoiceKind.provider => 'FACTURE PRESTATAIRE',
-                    DossierInvoiceKind.forwarder => 'FACTURE TRANSITAIRE',
-                    DossierInvoiceKind.carrier => 'FACTURE TRANSPORTEUR',
-                  },
-                  style: const pw.TextStyle(
-                    color: PdfColors.white,
-                    fontSize: 13,
-                  ),
+                if (logo != null) _pdfLogoBandeau(logo),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'SYLLA TRANSIT DAKAR',
+                      style: pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 18,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 4),
+                    pw.Text(
+                      switch (widget.kind) {
+                        DossierInvoiceKind.client => 'FACTURE CLIENT',
+                        DossierInvoiceKind.provider => 'FACTURE PRESTATAIRE',
+                        DossierInvoiceKind.forwarder => 'FACTURE TRANSITAIRE',
+                        DossierInvoiceKind.carrier => 'FACTURE TRANSPORTEUR',
+                      },
+                      style: const pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
