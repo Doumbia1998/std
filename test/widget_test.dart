@@ -2667,6 +2667,38 @@ void main() {
     backend.suiviConteneurs.add(
       const SuiviConteneur(dossierId: 'd1', numero: 'TC1', plaque: 'AB 77'),
     );
+    // Un bon payé pour le camion de TC1 et pour d3, un autre pas encore payé.
+    BonCaisse bon(String id, int numero, String dossierId, double montant) =>
+        BonCaisse(
+          id: id,
+          numero: numero,
+          categorie: BonCaisse.fraisCamion,
+          date: '02/12/2026',
+          lignes: [
+            BonCaisseLigne(
+              dossierId: dossierId,
+              plaque: dossierId == 'd1' ? 'AB-77' : 'CD 88',
+              libelle: 'Péage',
+              montant: montant,
+            ),
+          ],
+        );
+    backend.bonsCaisse.addAll([
+      bon('b1', 1, 'd1', 200000),
+      bon('b2', 2, 'd1', 999),
+      bon('b3', 3, 'd3', 30000),
+    ]);
+    for (final id in ['b1', 'b3']) {
+      backend.caisseMouvements.add(
+        CaisseMouvement(
+          id: 'p-$id',
+          type: CaisseMouvement.paiementBon,
+          date: '02/12/2026',
+          montant: 1,
+          bonId: id,
+        ),
+      );
+    }
     await tester.pumpWidget(const TransitTrackerApp());
     await tester.enterText(find.byType(TextField).at(0), 'admin');
     await tester.enterText(find.byType(TextField).at(1), '1234');
@@ -2696,7 +2728,13 @@ void main() {
     await toucher('groupee-bl-d3');
     await saisir('groupee-numero', '28');
     await saisir('groupee-d1-0-0', '800000');
-    await saisir('groupee-d1-0-5', '200000');
+    // L'avance déjà payée va sur la ligne de son camion, une seule fois.
+    await toucher('groupee-avances');
+    expect(find.text('Péage AB-77 (BC-00001)'), findsOneWidget);
+    expect(find.textContaining('BC-00002'), findsNothing);
+    await toucher('avance-0');
+    await toucher('avances-ajouter');
+    expect(find.byKey(const ValueKey('groupee-avances')), findsNothing);
     await saisir('groupee-d1-1-0', '800 000');
     // Un BL sans montant bloque la facture.
     await toucher('groupee-save');
@@ -2727,6 +2765,34 @@ void main() {
     expect(find.byKey(const ValueKey('facture-client-b')), findsOneWidget);
     await tester.tap(find.text('Annuler'));
     await tester.pumpAndSettle();
+
+    // Facture d'un seul dossier : l'avance devient une ligne de la facture.
+    await tester.tap(find.byTooltip('Factures'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Facture Client').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('STT-d3').last);
+    await tester.pumpAndSettle();
+    await toucher('invoice-avances');
+    await toucher('avance-0');
+    await toucher('avances-ajouter');
+    expect(find.text('Péage CD 88 (BC-00003)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('invoice-avances')), findsNothing);
+    await toucher('save-invoice-exit');
+    expect(backend.dossiers[2].factureClient.montant, 30000);
+
+    // Le bon payé compte dans le bilan du dossier, sans être recopié.
+    await tester.tap(find.byTooltip('Dossier'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dossiers').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rapport des dossiers affichés'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Frais payés par bon de caisse'),
+      findsNWidgets(2),
+    );
+    expect(backend.dossiers.first.depenses, isEmpty);
     expect(tester.takeException(), isNull);
   });
 

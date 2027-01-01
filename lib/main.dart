@@ -32,6 +32,7 @@ part 'pages/dossiers_page.dart';
 part 'pages/facture_groupee_page.dart';
 part 'pages/facture_transitaire_page.dart';
 part 'pages/facture_transporteur_page.dart';
+part 'pages/frais_avances.dart';
 part 'pages/frais_caisse_pages.dart';
 part 'pages/journal_saisie_page.dart';
 part 'pages/tableau_de_bord_page.dart';
@@ -4394,6 +4395,21 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
                           ),
                       ],
                     ),
+                    if (_avancesAFacturer.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('invoice-avances'),
+                            onPressed: _ajouterAvances,
+                            icon: const Icon(Icons.payments_outlined),
+                            label: Text(
+                              'Avances déjà payées (${_avancesAFacturer.length})',
+                            ),
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 10),
                     if (_lines.isEmpty)
                       const Card(
@@ -4600,6 +4616,37 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
         ),
       ),
     );
+  }
+
+  // Avances payées pour ce dossier et pas encore écrites sur cette facture.
+  List<_AvancePayee> get _avancesAFacturer {
+    if (!_isClient || _isClosed) return const [];
+    final ecrites = _lines.map((l) => l.description.text.trim()).toList();
+    // Deux avances identiques comptent deux fois.
+    return [
+      for (final a in _avancesPayees(widget.dossier))
+        if (!ecrites.remove(a.designation)) a,
+    ];
+  }
+
+  Future<void> _ajouterAvances() async {
+    final choix = await _choisirAvances(context, [
+      for (final a in _avancesAFacturer) (a, '', a),
+    ]);
+    if (choix == null || !mounted) return;
+    setState(() {
+      for (final a in choix) {
+        _lines.add(
+          _InvoiceLineDraft(
+            line: InvoiceLine(
+              description: a.designation,
+              quantite: 1,
+              prixUnitaire: a.montant,
+            ),
+          ),
+        );
+      }
+    });
   }
 
   double get _total =>
