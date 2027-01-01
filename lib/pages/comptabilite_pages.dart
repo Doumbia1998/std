@@ -1108,7 +1108,11 @@ class _SaisieJournauxPageState extends State<SaisieJournauxPage> {
             onSelect: (r) => setState(() => _selected = r),
             onOpen: _openEntries,
             emptyIcon: Icons.menu_book_outlined,
-            emptyText: _error ?? 'Aucun journal pour cette sélection.',
+            emptyText:
+                _error ??
+                (widget.journals.isEmpty
+                    ? 'Aucun code journal n’est enregistré. Créez-les dans « Code journaux », ou en une fois dans Caisse, « Paramètres des caisses ».'
+                    : 'Aucun journal pour cette sélection.'),
           );
           final filters = _statusFilters(all.length, openCount);
           return ListView(

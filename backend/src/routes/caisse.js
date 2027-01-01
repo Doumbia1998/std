@@ -5,6 +5,7 @@ const { requireModule } = require('../auth');
 const { text, optionalRef, amount, oneOf, list, frDateToSql, sqlDateToFr, sqlDateTimeToFr } = require('../format');
 const { isAdmin } = require('../auth');
 const { isDirection } = require('./facturesAgent');
+const { preparerCaisses } = require('../preparationCaisses');
 
 const PRINCIPALE = 'Principale';
 const DEPENSES = 'Dépenses';
@@ -592,6 +593,15 @@ function caisseRouter(pool) {
         );
       }
       return { principale: principale ?? '', depenses: depenses ?? '' };
+    }),
+  );
+  router.post(
+    '/caisse/preparation',
+    allowed,
+    handle(async (req, client) => {
+      if (!isDirection(req.user)) throw forbidden('Réservé à la Direction.');
+      await preparerCaisses(client);
+      return {};
     }),
   );
   router.post('/caisse/encaissements', allowed, handle((req, client) => encaisser(client, req.body ?? {}, req.user)));

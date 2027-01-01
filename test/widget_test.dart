@@ -1996,6 +1996,62 @@ void main() {
     expect(selected?.id, 'provider-dakar');
   });
 
+  testWidgets('Cash desks: a new site gets its journals in one tap', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backend = erpBackend as MemoryErpBackend;
+    await tester.pumpWidget(const TransitTrackerApp());
+    await tester.enterText(find.byType(TextField).at(0), 'admin');
+    await tester.enterText(find.byType(TextField).at(1), '1234');
+    await tester.tap(find.text('SE CONNECTER'));
+    await tester.pumpAndSettle();
+    Future<void> ouvrir(List<String> menu) async {
+      await tester.tap(find.byTooltip('Ouvrir les modules'));
+      await tester.pumpAndSettle();
+      for (final item in menu) {
+        final entree = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.text(item),
+        );
+        await tester.scrollUntilVisible(
+          entree,
+          150,
+          scrollable: find
+              .descendant(
+                of: find.byType(Drawer),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(entree);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    // Sans code journal, la saisie des journaux dit quoi faire.
+    await ouvrir(['Comptabilité', 'Saisie des Journaux']);
+    expect(find.textContaining('Aucun code journal'), findsOneWidget);
+    await ouvrir(['Caisse', 'Caisse Encaissement']);
+    await tester.ensureVisible(find.byKey(const ValueKey('caisse-parametres')));
+    await tester.tap(find.byKey(const ValueKey('caisse-parametres')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('caisse-preparer')));
+    await tester.tap(find.byKey(const ValueKey('caisse-preparer')));
+    await tester.pumpAndSettle();
+    expect(backend.caisseParametres.principale, 'CA');
+    expect(find.textContaining('Les caisses sont prêtes'), findsOneWidget);
+    expect(find.textContaining('Aucun journal comptable'), findsNothing);
+    // L'onglet resté ouvert montre les nouveaux journaux.
+    await tester.tap(find.text('Saisie des Journaux'));
+    await tester.pumpAndSettle();
+    expect(find.text('Caisse principale'), findsWidgets);
+  });
+
   testWidgets('Cash desks: collect an invoice, pay a voucher and close the day', (
     WidgetTester tester,
   ) async {
