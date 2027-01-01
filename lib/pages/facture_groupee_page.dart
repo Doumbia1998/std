@@ -420,6 +420,57 @@ class _FactureGroupeeDialogState extends State<_FactureGroupeeDialog> {
 
   bool get _nouvelle => widget.initial == null;
 
+  // Avances déjà ajoutées dans cette fenêtre, par dossier et par rang.
+  final Set<(String, int)> _avancesPrises = {};
+
+  // Avances des BL choisis, avec la ligne qui les reçoit. Celles des factures de
+  // Sylla Transit Dakar sont déjà reprises dans « Av. trans ».
+  List<((_LigneSaisie, _AvancePayee, (String, int)), String, _AvancePayee)>
+  get _avancesAFacturer => [
+    if (_nouvelle)
+      for (final d in _choisis)
+        for (final (i, a) in _avancesPayees(d).indexed)
+          if (!_avancesPrises.contains((d.id, i)))
+            if (_ligneDe(d, a) case final ligne?)
+              ((ligne, a, (d.id, i)), '${d.client.nom} • BL ${d.numBL}', a),
+  ];
+
+  _LigneSaisie? _ligneDe(TransitDossier d, _AvancePayee a) {
+    final lignes = _fraisDe(d);
+    final cle = SuiviConteneur.normaliser(a.conteneur);
+    final ligne =
+        lignes
+            .where(
+              (l) =>
+                  cle.isNotEmpty &&
+                  SuiviConteneur.normaliser(l.depart.numeroConteneur) == cle,
+            )
+            .firstOrNull ??
+        lignes
+            .where(
+              (l) =>
+                  a.plaque.isNotEmpty &&
+                  _normalizePlate(l.depart.plaque) == _normalizePlate(a.plaque),
+            )
+            .firstOrNull ??
+        lignes.firstOrNull;
+    final reprise = cle.isNotEmpty && (ligne?.depart.avanceCamion ?? 0) > 0;
+    return reprise ? null : ligne;
+  }
+
+  Future<void> _ajouterAvances() async {
+    final choix = await _choisirAvances(context, _avancesAFacturer);
+    if (choix == null || !mounted) return;
+    setState(() {
+      for (final (ligne, avance, cle) in choix) {
+        final rang = _fraisFacture.length - 1;
+        ligne.frais[rang].text = (ligne.montant(rang) + avance.montant)
+            .toStringAsFixed(0);
+        _avancesPrises.add(cle);
+      }
+    });
+  }
+
   late final Map<Client, List<TransitDossier>> _aFacturer = () {
     final result = <String, (Client, List<TransitDossier>)>{};
     for (final d in _dossiers) {
@@ -674,7 +725,24 @@ class _FactureGroupeeDialogState extends State<_FactureGroupeeDialog> {
                       _dialogSection(
                         icon: Icons.view_in_ar_rounded,
                         title: 'Frais par conteneur',
-                        child: _tableau(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_avancesAFacturer.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: OutlinedButton.icon(
+                                  key: const ValueKey('groupee-avances'),
+                                  onPressed: _ajouterAvances,
+                                  icon: const Icon(Icons.payments_outlined),
+                                  label: Text(
+                                    'Avances déjà payées (${_avancesAFacturer.length})',
+                                  ),
+                                ),
+                              ),
+                            _tableau(),
+                          ],
+                        ),
                       ),
                     ],
                   ),

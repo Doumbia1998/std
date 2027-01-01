@@ -117,6 +117,10 @@ class _DossierBilan {
 
   double get coutDepenses => dossier.totalDepenses;
 
+  // Bons de caisse payés pour ce dossier (frais des camions).
+  late final bonsPayes = _bonsPayesDuDossier(dossier);
+  double get coutBons => bonsPayes.fold(0, (s, e) => s + e.$2.montant);
+
   double get coutAutresPrestataires =>
       (dossier.facturePrestataire.statut == 'Clôturée'
           ? dossier.facturePrestataire.montant
@@ -131,6 +135,7 @@ class _DossierBilan {
     for (final module in fraisParModuleVoyage.keys)
       (module, coutModule(module)),
     ('Dépenses du dossier', coutDepenses),
+    ('Frais payés par bon de caisse', coutBons),
     ('Autres prestataires', coutAutresPrestataires),
   ];
 
@@ -525,6 +530,18 @@ List<pw.Widget> _dossierReportSection(_DossierBilan b, bool newPage) {
             [e.date, e.titre, e.categorie, money(e.montant)],
         ],
         numericColumns: {3},
+        fontSize: 8,
+      ),
+    ],
+    if (b.bonsPayes.isNotEmpty) ...[
+      _reportSection('Frais payés par bon de caisse'),
+      _pdfTable(
+        ['Bon', 'Date', 'Libellé', 'Camion', 'Montant'],
+        [
+          for (final (bon, l) in b.bonsPayes)
+            [bon.reference, bon.date, l.libelle, l.plaque, money(l.montant)],
+        ],
+        numericColumns: {4},
         fontSize: 8,
       ),
     ],
