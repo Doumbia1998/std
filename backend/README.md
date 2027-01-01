@@ -22,6 +22,7 @@ Au démarrage, l'API :
 | PUT | `/api/v1/clients/:id`, `/prestataires/:id`, `/comptes/:id`, `/journaux/:code`, `/voyages/:id`, `/dossiers/:id` | Création ou modification |
 | DELETE | `/api/v1/comptes/:id` | Suppression d'un compte non utilisé |
 | PUT | `/api/v1/utilisateurs/:id` | Gestion des utilisateurs (administrateur) |
+| PUT | `/api/v1/modules-masques/:module` | Masque ou réaffiche un module (SuperAdmin) |
 
 Toutes les routes `/api/v1` sauf la connexion exigent l'en-tête
 `Authorization: Bearer <jeton>`. Les droits par module sont vérifiés par l'API.
@@ -32,7 +33,8 @@ Règles de gestion appliquées par le serveur :
 - un dossier enregistré avec une version périmée est refusé (modification simultanée) ;
 - une facture clôturée et un dossier clôturé ne peuvent plus être modifiés ;
 - les règlements et frais déjà enregistrés ne peuvent être ni supprimés ni modifiés ;
-- il reste toujours au moins un administrateur.
+- il reste toujours au moins un SuperAdmin, et seul un SuperAdmin modifie un compte SuperAdmin ;
+- un module masqué est refusé à tous, administrateurs compris, sauf au SuperAdmin.
 
 ## Lancer localement
 

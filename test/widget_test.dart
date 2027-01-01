@@ -2585,6 +2585,88 @@ void main() {
     expect(find.text('RÈGLEMENT RC-00009'), findsOneWidget);
   });
 
+  testWidgets('The super admin hides a module from the whole team', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1700, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backend = erpBackend as MemoryErpBackend;
+    await backend.saveUser(
+      ErpUser(
+        id: 'sa',
+        name: 'Le patron',
+        login: 'superadmin',
+        password: '1234',
+        role: roleSuperAdmin,
+        accessModules: {...backend.users.first.accessModules},
+      ),
+    );
+
+    Future<void> connexion(String login) async {
+      await tester.pumpWidget(TransitTrackerApp(key: UniqueKey()));
+      await tester.enterText(find.byType(TextField).at(0), login);
+      await tester.enterText(find.byType(TextField).at(1), '1234');
+      await tester.tap(find.text('SE CONNECTER'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> ouvrir(String module, String page) async {
+      await tester.tap(find.byTooltip(module));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(page).last);
+      await tester.pumpAndSettle();
+    }
+
+    // Le SuperAdmin masque Transport et le voit toujours.
+    await connexion('superadmin');
+    await ouvrir('Gestion', 'Modules visibles');
+    await tester.tap(find.byKey(const ValueKey('module-visible-Transport')));
+    await tester.pumpAndSettle();
+    expect(backend.modulesMasques, {'Transport'});
+    expect(find.text('Masqué : vous seul le voyez'), findsOneWidget);
+    expect(find.textContaining('1 masqué(s)'), findsOneWidget);
+    expect(find.byTooltip('Transport'), findsOneWidget);
+
+    // L'administrateur ne le voit plus, ni dans le menu ni dans les droits.
+    await connexion('admin');
+    expect(find.byTooltip('Transport'), findsNothing);
+    await tester.tap(find.byTooltip('Gestion'));
+    await tester.pumpAndSettle();
+    expect(find.text('Modules visibles'), findsNothing);
+    await tester.tap(find.text('Gestion utilisateur').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('edit-user-sa')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('add-user')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('access-Dossier')), findsOneWidget);
+    expect(find.byKey(const ValueKey('access-Transport')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('user-role')));
+    await tester.pumpAndSettle();
+    expect(find.text(roleSuperAdmin), findsNothing);
+    await tester.tap(find.text('Administrateur').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+
+    // Masqué pendant qu'il est ouvert : il se ferme à l'actualisation.
+    await ouvrir('Dossier', 'Dossiers');
+    backend.modulesMasques
+      ..clear()
+      ..add('Dossier');
+    await tester.tap(find.byKey(const ValueKey('erp-refresh')));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Dossier'), findsNothing);
+    expect(find.byTooltip('Transport'), findsOneWidget);
+    expect(find.byType(DossiersPage), findsNothing);
+    backend.modulesMasques.addAll(backend.users.first.accessModules);
+    await tester.tap(find.byKey(const ValueKey('erp-refresh')));
+    await tester.pumpAndSettle();
+    expect(find.text('Accès non autorisé'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('The administrator deletes test data one by one', (
     WidgetTester tester,
   ) async {

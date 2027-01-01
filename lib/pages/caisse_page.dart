@@ -155,7 +155,7 @@ Widget? _caisseAlerte(String caisse, {VoidCallback? onReopen}) {
         ),
         if (cloture != null &&
             onReopen != null &&
-            _currentUser?.role == 'Administrateur')
+            estAdministrateur(_currentUser?.role))
           TextButton.icon(
             key: const ValueKey('caisse-decloture'),
             onPressed: onReopen,

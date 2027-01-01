@@ -8,7 +8,8 @@ part of '../main.dart';
 bool get _estDirection =>
     _currentUser == null ||
     const {
-      'Administrateur',
+      roleSuperAdmin,
+      roleAdministrateur,
       'Direction',
       'Gérant',
     }.contains(_currentUser!.role);

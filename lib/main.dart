@@ -36,6 +36,7 @@ part 'pages/frais_avances.dart';
 part 'pages/frais_caisse_pages.dart';
 part 'pages/journal_saisie_page.dart';
 part 'pages/tableau_de_bord_page.dart';
+part 'pages/modules_masques_page.dart';
 part 'pages/reglements_page.dart';
 part 'pages/reinitialisation_page.dart';
 part 'pages/suivi_logistique_page.dart';
@@ -129,6 +130,8 @@ void main() {
 // Données de l'ERP, chargées depuis l'API à la connexion.
 ErpUser? _currentUser;
 final List<ErpUser> _erpUsers = [];
+// Modules masqués par le SuperAdmin, qui reste seul à les voir.
+Set<String> _modulesMasques = {};
 final List<Client> _clients = [];
 final List<TransitDossier> _dossiers = [];
 final List<Prestataire> _prestataires = [];
@@ -157,6 +160,7 @@ CaisseParametres _caisseParametres = CaisseParametres();
 
 void _loadErpData(ErpData data) {
   _currentUser = data.user;
+  _modulesMasques = data.modulesMasques;
   _erpUsers
     ..clear()
     ..addAll(data.users);
@@ -305,8 +309,10 @@ class _ErpRefreshButtonState extends State<ErpRefreshButton> {
 // Rubriques masquées selon le rôle : chaque caissière ne voit que sa caisse.
 bool _menuVisible(ErpMenuItem item) => switch (_currentUser?.role) {
   // La suppression des données de test est réservée à l'administrateur.
-  _ when item.title == 'Supprimer des données' =>
-    _currentUser?.role == 'Administrateur',
+  _ when item.title == 'Supprimer des données' => estAdministrateur(
+    _currentUser?.role,
+  ),
+  _ when item.title == 'Modules visibles' => estSuperAdmin(_currentUser?.role),
   roleCaissierPrincipal => item.title != 'Caisse Dépenses',
   roleCaissierDepenses => item.title != 'Caisse Encaissement',
   _ => true,
@@ -757,6 +763,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     ErpModule('Gestion', Icons.space_dashboard_rounded, [
       ErpMenuItem('Accueil', Icons.home_rounded),
       ErpMenuItem('Gestion utilisateur', Icons.manage_accounts_rounded),
+      ErpMenuItem('Modules visibles', Icons.visibility_rounded),
       ErpMenuItem('Indicateur Performance (KPI)', Icons.insights_rounded),
       ErpMenuItem('Supprimer des données', Icons.delete_sweep_rounded),
     ]),
@@ -833,6 +840,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   ];
 
   int _selectedModuleIndex = 0;
+  // Relu à chaque actualisation : le SuperAdmin a pu masquer un module.
+  late Set<String> _authorizedModules = widget.authorizedModules;
   String _selectedMenuTitle = 'Accueil';
   final List<({int moduleIndex, String title})> _openPages = [
     (moduleIndex: 0, title: 'Accueil'),
@@ -840,13 +849,18 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
 
   List<int> get _visibleModuleIndexes => [
     for (var index = 0; index < _modules.length; index++)
-      if (widget.authorizedModules.contains(_modules[index].title)) index,
+      if (_authorizedModules.contains(_modules[index].title)) index,
   ];
 
   @override
   void initState() {
     super.initState();
-    if (widget.authorizedModules.contains('Gestion')) return;
+    _ouvrirPremierePage();
+  }
+
+  // Première page ouverte : l'accueil, ou celle du premier module visible.
+  void _ouvrirPremierePage() {
+    if (_authorizedModules.contains('Gestion')) return;
     final visibleIndexes = _visibleModuleIndexes;
     if (visibleIndexes.isEmpty) return;
     _selectedModuleIndex = visibleIndexes.first;
@@ -858,6 +872,30 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       ..clear()
       ..add((moduleIndex: _selectedModuleIndex, title: _selectedMenuTitle));
   }
+
+  void _onRefreshed() => setState(() {
+    _dataVersion++;
+    _authorizedModules = _currentUser?.accessModules ?? _authorizedModules;
+    _openPages.removeWhere(
+      (page) => !_authorizedModules.contains(_modules[page.moduleIndex].title),
+    );
+    final ouverte = _openPages.any(
+      (page) =>
+          page.moduleIndex == _selectedModuleIndex &&
+          page.title == _selectedMenuTitle,
+    );
+    if (ouverte) return;
+    // La page affichée vient d'être masquée.
+    if (_openPages.isEmpty) {
+      _openPages.add((moduleIndex: 0, title: 'Accueil'));
+      _ouvrirPremierePage();
+    }
+    _selectedModuleIndex = _openPages.last.moduleIndex;
+    _selectedMenuTitle = _openPages.last.title;
+  });
+
+  // Le SuperAdmin repère dans son menu les modules que l'équipe ne voit pas.
+  bool _estMasque(ErpModule module) => _modulesMasques.contains(module.title);
 
   Future<void> _changeMyPhoto() async {
     final user = _currentUser;
@@ -875,7 +913,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   }
 
   void _selectMenu(int moduleIndex, ErpMenuItem item) {
-    if (!widget.authorizedModules.contains(_modules[moduleIndex].title)) return;
+    if (!_authorizedModules.contains(_modules[moduleIndex].title)) return;
     setState(() {
       _selectedModuleIndex = moduleIndex;
       _selectedMenuTitle = item.title;
@@ -888,7 +926,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   }
 
   void _openDashboard() {
-    if (!widget.authorizedModules.contains('Gestion')) return;
+    if (!_authorizedModules.contains('Gestion')) return;
     setState(() {
       _selectedModuleIndex = 0;
       _selectedMenuTitle = 'Accueil';
@@ -984,7 +1022,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     final module = _modules[page.moduleIndex];
     switch (page.title) {
       case 'Accueil':
-        if (!widget.authorizedModules.contains('Gestion')) {
+        if (!_authorizedModules.contains('Gestion')) {
           return const ModulePlaceholderPage(
             title: 'Accès non autorisé',
             icon: Icons.lock_outline_rounded,
@@ -1116,8 +1154,18 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       case 'Gestion utilisateur':
         return UserManagementPage(
           users: _erpUsers,
-          moduleNames: _modules.map((module) => module.title).toList(),
+          // L'administrateur ne voit pas non plus ici les modules masqués.
+          moduleNames: [
+            for (final module in _modules)
+              if (estSuperAdmin(widget.userRole) || !_estMasque(module))
+                module.title,
+          ],
           currentUserRole: widget.userRole,
+        );
+      case 'Modules visibles':
+        return ModulesMasquesPage(
+          modules: _modules,
+          onChanged: () => setState(() {}),
         );
       case 'Supprimer des données':
         return const ReinitialisationPage();
@@ -1160,11 +1208,10 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         : const <AffectationVoyage>[];
     final dossierAlerts = agentOnly ? const <TransitDossier>[] : openDossiers;
     final voyageAlerts = [
-      if (widget.authorizedModules.contains(_moduleSuivi))
-        ..._suiviNotifications(),
-      if (!agentOnly) ..._visaNotifications(widget.authorizedModules),
+      if (_authorizedModules.contains(_moduleSuivi)) ..._suiviNotifications(),
+      if (!agentOnly) ..._visaNotifications(_authorizedModules),
       for (final module in fraisParModuleVoyage.keys)
-        if (widget.authorizedModules.contains(module))
+        if (_authorizedModules.contains(module))
           ..._voyageNotifications(module),
     ];
     return Container(
@@ -1257,17 +1304,33 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
                           // Nom du module seul (sans flèche), espacement régulier.
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 7),
-                            child: Text(
-                              module.title,
-                              style: TextStyle(
-                                color: selected
-                                    ? Colors.white
-                                    : Colors.white.withValues(alpha: 0.88),
-                                fontSize: 15.5,
-                                fontWeight: selected
-                                    ? FontWeight.bold
-                                    : FontWeight.w500,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_estMasque(module))
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 4),
+                                    child: Icon(
+                                      Icons.visibility_off_rounded,
+                                      size: 15,
+                                      color: Colors.white54,
+                                    ),
+                                  ),
+                                Text(
+                                  module.title,
+                                  style: TextStyle(
+                                    color: _estMasque(module)
+                                        ? Colors.white54
+                                        : selected
+                                        ? Colors.white
+                                        : Colors.white.withValues(alpha: 0.88),
+                                    fontSize: 15.5,
+                                    fontWeight: selected
+                                        ? FontWeight.bold
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -1278,7 +1341,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
               ),
             ),
           if (isCompact) const Spacer(),
-          ErpRefreshButton(onRefreshed: () => setState(() => _dataVersion++)),
+          ErpRefreshButton(onRefreshed: _onRefreshed),
           IconButton(
             tooltip: 'Alertes conteneurs',
             onPressed: () => agentOnly
@@ -1490,6 +1553,9 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
                             : FontWeight.w500,
                       ),
                     ),
+                    subtitle: _estMasque(module)
+                        ? const Text('Masqué à l’équipe')
+                        : null,
                     children: module.items
                         .where(_menuVisible)
                         .map(
@@ -1669,7 +1735,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.currentUserRole != 'Administrateur') {
+    final superAdmin = estSuperAdmin(widget.currentUserRole);
+    if (!estAdministrateur(widget.currentUserRole)) {
       return const ModulePlaceholderPage(
         title: 'Gestion utilisateur',
         icon: Icons.lock_outline,
@@ -1726,6 +1793,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
                 child: users.isEmpty
                     ? const Center(child: Text('Aucun utilisateur enregistré.'))
                     : ListView.builder(
+                        // Plusieurs onglets restent ouverts ensemble.
+                        primary: false,
                         padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
                         itemCount: users.length,
                         itemBuilder: (context, index) {
@@ -1745,12 +1814,18 @@ class _UserManagementPageState extends State<UserManagementPage> {
                               subtitle: Text(
                                 '${user.login} • ${user.role} • ${user.accessModules.length} module(s) autorisé(s)',
                               ),
-                              trailing: IconButton(
-                                key: ValueKey('edit-user-${user.id}'),
-                                tooltip: 'Modifier les accès',
-                                onPressed: () => _editUser(user),
-                                icon: const Icon(Icons.edit_outlined),
-                              ),
+                              trailing: !superAdmin && estSuperAdmin(user.role)
+                                  ? const Tooltip(
+                                      message:
+                                          'Seul un SuperAdmin modifie ce compte',
+                                      child: Icon(Icons.lock_outline_rounded),
+                                    )
+                                  : IconButton(
+                                      key: ValueKey('edit-user-${user.id}'),
+                                      tooltip: 'Modifier les accès',
+                                      onPressed: () => _editUser(user),
+                                      icon: const Icon(Icons.edit_outlined),
+                                    ),
                             ),
                           );
                         },
@@ -1769,6 +1844,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       builder: (context) => _ErpUserFormDialog(
         users: widget.users,
         moduleNames: widget.moduleNames,
+        superAdmin: estSuperAdmin(widget.currentUserRole),
         initial: initial,
       ),
     );
@@ -1794,11 +1870,14 @@ class _UserManagementPageState extends State<UserManagementPage> {
 class _ErpUserFormDialog extends StatefulWidget {
   final List<ErpUser> users;
   final List<String> moduleNames;
+  // Seul un SuperAdmin peut donner le rôle SuperAdmin.
+  final bool superAdmin;
   final ErpUser? initial;
 
   const _ErpUserFormDialog({
     required this.users,
     required this.moduleNames,
+    required this.superAdmin,
     this.initial,
   });
 
@@ -1819,7 +1898,7 @@ class _ErpUserFormDialogState extends State<_ErpUserFormDialog> {
   static const _minPasswordLength = 8;
 
   static const _roles = [
-    'Administrateur',
+    roleAdministrateur,
     'Direction',
     'Gérant',
     'Comptable',
@@ -1837,8 +1916,9 @@ class _ErpUserFormDialogState extends State<_ErpUserFormDialog> {
 
   // Inclut un rôle enregistré qui ne serait plus dans la liste.
   List<String> get _roleOptions => [
+    if (widget.superAdmin) roleSuperAdmin,
     ..._roles,
-    if (!_roles.contains(_role)) _role,
+    if (!_roles.contains(_role) && !estSuperAdmin(_role)) _role,
   ];
 
   @override
@@ -1856,9 +1936,14 @@ class _ErpUserFormDialogState extends State<_ErpUserFormDialog> {
     }
   }
 
-  static Set<String> _defaultAccess(String role, List<String> modules) {
+  // Droits proposés pour ce rôle, parmi les modules que l'on peut donner.
+  static Set<String> _defaultAccess(String role, List<String> modules) =>
+      _roleAccess(role, modules).intersection(modules.toSet());
+
+  static Set<String> _roleAccess(String role, List<String> modules) {
     switch (role) {
-      case 'Administrateur':
+      case roleSuperAdmin:
+      case roleAdministrateur:
       case 'Direction':
       case 'Gérant':
         return modules.toSet();
@@ -1971,21 +2056,32 @@ class _ErpUserFormDialogState extends State<_ErpUserFormDialog> {
                 ),
               ),
               const Divider(),
-              ...widget.moduleNames.map(
-                (module) => CheckboxListTile(
-                  key: ValueKey('access-$module'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(module),
-                  value: _access.contains(module),
-                  onChanged: (allowed) => setState(() {
-                    if (allowed == true) {
-                      _access.add(module);
-                    } else {
-                      _access.remove(module);
-                    }
-                  }),
+              if (estSuperAdmin(_role))
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Le SuperAdmin voit tous les modules et choisit ceux que l’équipe voit, dans Gestion, « Modules visibles ».',
+                  ),
+                )
+              else
+                ...widget.moduleNames.map(
+                  (module) => CheckboxListTile(
+                    key: ValueKey('access-$module'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(module),
+                    subtitle: _modulesMasques.contains(module)
+                        ? const Text('Masqué pour l’instant')
+                        : null,
+                    value: _access.contains(module),
+                    onChanged: (allowed) => setState(() {
+                      if (allowed == true) {
+                        _access.add(module);
+                      } else {
+                        _access.remove(module);
+                      }
+                    }),
+                  ),
                 ),
-              ),
             ],
           ),
         ),

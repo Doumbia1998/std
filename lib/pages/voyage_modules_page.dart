@@ -85,10 +85,15 @@ String _agentName(String id) {
       '';
 }
 
+// Modules de voyage proposés : sans ceux que le SuperAdmin a masqués.
+Iterable<String> get _modulesVoyage => fraisParModuleVoyage.keys.where(
+  (m) => estSuperAdmin(_currentUser?.role) || !_modulesMasques.contains(m),
+);
+
 bool get _isVoyageResponsable {
   final user = _currentUser;
   if (user == null) return true;
-  return user.role == 'Administrateur' ||
+  return estAdministrateur(user.role) ||
       user.accessModules.contains('Transport');
 }
 
@@ -97,7 +102,8 @@ bool get _isDirectionUser {
   final user = _currentUser;
   if (user == null) return true;
   return const {
-        'Administrateur',
+        roleSuperAdmin,
+        roleAdministrateur,
         'Direction',
         'Gérant',
         'Comptable',
@@ -112,7 +118,9 @@ bool get _seesAllVoyageWork => _isVoyageResponsable || _isDirectionUser;
 bool get _isVoyageAgentOnly {
   final user = _currentUser;
   if (user == null || _seesAllVoyageWork) return false;
-  return fraisParModuleVoyage.keys.any(user.accessModules.contains);
+  // Un agent dont tous les modules sont masqués n'a plus aucune alerte.
+  return user.accessModules.isEmpty ||
+      fraisParModuleVoyage.keys.any(user.accessModules.contains);
 }
 
 // Voyages de l'agent encore à traiter (pas validés), tous ses modules confondus.
@@ -328,11 +336,11 @@ class _AffectationDialog extends StatefulWidget {
 
 class _AffectationDialogState extends State<_AffectationDialog> {
   late final Map<String, bool> _checked = {
-    for (final m in fraisParModuleVoyage.keys)
+    for (final m in _modulesVoyage)
       m: widget.existing.any((a) => a.module == m),
   };
   late final Map<String, String> _agents = {
-    for (final m in fraisParModuleVoyage.keys)
+    for (final m in _modulesVoyage)
       m: widget.existing.where((a) => a.module == m).firstOrNull?.agentId ?? '',
   };
 
@@ -356,7 +364,7 @@ class _AffectationDialogState extends State<_AffectationDialog> {
                 style: const TextStyle(color: _gridMuted, fontSize: 13),
               ),
               const SizedBox(height: 12),
-              for (final module in fraisParModuleVoyage.keys) ...[
+              for (final module in _modulesVoyage) ...[
                 _moduleTile(module),
                 const SizedBox(height: 8),
               ],
@@ -458,7 +466,7 @@ Future<void> _assignVoyage(BuildContext context, _VoyageRow voyage) async {
         builder: (_) => _AffectationDialog(voyage: voyage, existing: existing),
       );
   if (result == null || !context.mounted) return;
-  for (final module in fraisParModuleVoyage.keys) {
+  for (final module in _modulesVoyage) {
     final current = existing.where((a) => a.module == module).firstOrNull;
     final wanted = result.checked[module] ?? false;
     final agentId = result.agents[module] ?? '';

@@ -312,7 +312,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         return ErpStatusChip(etape.label, etape.color);
       },
     ),
-    for (final module in fraisParModuleVoyage.keys)
+    for (final module in _modulesVoyage)
       ErpGridColumn(
         label: module,
         width: 120,
