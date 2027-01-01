@@ -1584,3 +1584,103 @@ test('the administrator deletes test data one item at a time', async () => {
   assert.ok(data.body.journaux.length > 0);
 });
 
+
+// Connexion depuis une autre adresse (Caddy la donne dans X-Forwarded-For).
+const loginFrom = async (ip, identifiant, motDePasse) =>
+  (
+    await fetch(`${baseUrl}/auth/connexion`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
+      body: JSON.stringify({ identifiant, motDePasse }),
+    })
+  ).status;
+
+test('a stranger who fails on purpose does not lock the real user out', async () => {
+  // Lancés ensemble, les essais en trop sont refusés aussi.
+  const essais = await Promise.all(
+    Array.from({ length: 12 }, () => loginFrom('203.0.113.9', 'admin', 'faux')),
+  );
+  assert.equal(essais.filter((s) => s === 401).length, 5);
+  assert.equal(essais.filter((s) => s === 429).length, 7);
+  assert.equal(await loginFrom('203.0.113.9', 'admin', 'motdepasse-admin'), 429);
+  assert.equal(await loginFrom('203.0.113.10', 'admin', 'motdepasse-admin'), 200);
+  // IPv6 : changer d'adresse dans le même réseau ne donne pas de nouveaux essais.
+  for (let i = 1; i <= 5; i++) await loginFrom(`2001:db8::${i}`, 'admin', 'faux');
+  assert.equal(await loginFrom('2001:db8::99', 'admin', 'motdepasse-admin'), 429);
+  assert.equal(await loginFrom('2001:db8:0:1::1', 'admin', 'motdepasse-admin'), 200);
+});
+
+const nouvelUtilisateur = async (id, role, modules) => {
+  const body = { nom: id, identifiant: id, role, modules, motDePasse: 'motdepasse1' };
+  assert.equal((await call('PUT', `/utilisateurs/${id}`, body)).status, 200);
+  return (await call('POST', '/auth/connexion', { identifiant: id, motDePasse: 'motdepasse1' }, null)).body.jeton;
+};
+
+test('each person only receives the data of their work', async () => {
+  const agent1 = await nouvelUtilisateur('secu-agent1', 'Agent', ['Frontière']);
+  const agent2 = await nouvelUtilisateur('secu-agent2', 'Agent', ['Frontière']);
+  const transport = await nouvelUtilisateur('secu-transport', 'Agent', ['Transport']);
+  const caisse = await nouvelUtilisateur('secu-caisse', 'Agent', ['Caisse']);
+  await call('PUT', '/clients/secu-client', { nom: 'Client confidentiel' });
+  const voyage = { module: 'Frontière', voyageCle: 'secu-v', agentId: 'secu-agent1', dateDepart: '01/01/2027' };
+  assert.equal((await call('PUT', '/voyage-affectations/secu-a', voyage, transport)).status, 200);
+
+  await pool.query("INSERT INTO caisse_clotures (caisse, date) VALUES ('Principale', '2020-01-01')");
+  const complet = (await call('GET', '/donnees')).body;
+  assert.ok(complet.caisse.clotures.length > 0);
+  const vu1 = (await call('GET', '/donnees', undefined, agent1)).body;
+  assert.deepEqual(Object.keys(vu1), Object.keys(complet));
+  assert.ok(vu1.affectationsVoyage.some((a) => a.id === 'secu-a'));
+  for (const cle of ['clients', 'dossiers', 'comptes', 'bonsCaisse', 'prestataires', 'facturesTransitaire']) {
+    assert.deepEqual(vu1[cle], [], cle);
+  }
+  assert.deepEqual(vu1.caisse.mouvements, []);
+  const vu2 = (await call('GET', '/donnees', undefined, agent2)).body;
+  assert.ok(!vu2.affectationsVoyage.some((a) => a.id === 'secu-a'));
+
+  const vuTransport = (await call('GET', '/donnees', undefined, transport)).body;
+  assert.ok(vuTransport.clients.length > 0);
+  assert.deepEqual(vuTransport.caisse.clotures, []);
+  assert.ok(vuTransport.caisse.mouvements.every((m) => m.type === 'Paiement bon'));
+  const vuCaisse = (await call('GET', '/donnees', undefined, caisse)).body;
+  assert.deepEqual(vuCaisse.caisse, complet.caisse);
+
+  // Le voyage d'un collègue : ni lecture du T1, ni saisie, ni facture.
+  const saisie = { module: 'Frontière', version: 1, frais: { 'Frais de passage': 5000 }, valider: true };
+  assert.equal((await call('GET', '/voyage-affectations/secu-a/t1', undefined, agent2)).status, 403);
+  assert.equal((await call('PUT', '/voyage-affectations/secu-a', saisie, agent2)).status, 403);
+  assert.equal((await call('PUT', '/voyage-affectations/secu-a', saisie, agent1)).status, 200);
+  const facture = {
+    module: 'Frontière', reference: 'SECU-1', agentId: 'secu-agent1', dateEmission: '01/01/2027',
+    affectations: ['secu-a'], reglements: [],
+  };
+  assert.equal((await call('PUT', '/factures-agent/secu-f', facture, agent2)).status, 403);
+  assert.equal((await call('PUT', '/factures-agent/secu-f', facture, agent1)).status, 200);
+  assert.equal((await call('DELETE', '/factures-agent/secu-f', undefined, agent2)).status, 403);
+  assert.equal((await call('DELETE', '/factures-agent/secu-f', undefined, agent1)).status, 204);
+});
+
+test('cancelling a cash movement never makes the balance negative', async () => {
+  await pool.query("DELETE FROM caisse_clotures WHERE date >= current_date - 1");
+  const avant = (await call('GET', '/donnees')).body;
+  assert.ok(avant.caisse.parametres.principale && avant.caisse.parametres.depenses);
+  await pool.query('DELETE FROM caisse_mouvements');
+  const jour = new Date().toISOString().slice(0, 10).split('-').reverse().join('/');
+  const entree = { id: 'neg-1', caisse: 'Dépenses', montant: 1000, libelle: 'Fond', date: jour };
+  assert.equal((await call('POST', '/caisse/alimentations', entree)).status, 200);
+  const virement = (id, type, montant) => call('POST', '/caisse/virements', { id, type, montant });
+  assert.equal((await virement('neg-2', 'Reversement', 1000)).status, 200);
+  assert.equal((await virement('neg-3', 'Approvisionnement', 800)).status, 200);
+  // 800 sont déjà repartis de la caisse principale.
+  assert.equal((await call('DELETE', '/caisse/mouvements/neg-2')).status, 409);
+  assert.equal((await call('DELETE', '/caisse/mouvements/neg-3')).status, 200);
+  assert.equal((await call('DELETE', '/caisse/mouvements/neg-2')).status, 200);
+});
+
+test('malformed requests get a clear answer, never an internal error', async () => {
+  assert.equal((await call('PUT', '/clients/x1', { nom: 'a\u0000b' })).status, 400);
+  assert.equal((await call('PUT', '/clients/x1', { nom: 'a', soldeInitial: 1e20 })).status, 400);
+  assert.equal((await call('DELETE', '/comptes/%E0%A4%A')).status, 400);
+  const lourd = await call('POST', '/auth/connexion', { identifiant: 'a'.repeat(6e6) }, null);
+  assert.equal(lourd.status, 413);
+});

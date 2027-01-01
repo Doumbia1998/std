@@ -97,9 +97,10 @@ List<_CamionDossier> _camionsDossiers() {
     ..sort((a, b) => b.dossier.numDossier.compareTo(a.dossier.numDossier));
 }
 
-// Frais déjà payés pour un camion d'un dossier.
+// Frais déjà payés par la caisse pour un camion d'un dossier : un bon encore à
+// viser, à valider ou à payer ne compte pas.
 double _fraisPayes(_CamionDossier c) => _bonsCaisse
-    .where((b) => !b.estRefuse)
+    .where((b) => _paiementDuBon(b) != null)
     .expand((b) => b.lignes)
     .where(
       (l) =>

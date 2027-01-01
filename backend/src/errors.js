@@ -22,7 +22,12 @@ function fromDatabaseError(error) {
           ? 'Cet élément est encore utilisé ailleurs et ne peut pas être supprimé.'
           : 'Un élément référencé (client, prestataire, compte ou journal) est introuvable.',
       );
+    case '40001':
+    case '40P01':
+      return conflict('Deux enregistrements se sont croisés. Réessayez.');
     case '23514':
+    case '22003': // Nombre trop grand.
+    case '22021': // Caractère interdit dans un texte.
     case '22P02':
     case '22007':
     case '22008':

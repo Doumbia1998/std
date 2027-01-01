@@ -37,24 +37,61 @@ const hashToken = (token) =>
 const normalizeLogin = (login) =>
   String(login ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 
-// Tentatives échouées par identifiant (mémoire du processus, suffisant pour une instance).
+// Tentatives échouées (mémoire du processus, suffisant pour une instance). La
+// limite stricte vaut pour un identifiant depuis une même adresse : un inconnu
+// qui se trompe exprès ne bloque pas le vrai utilisateur, connecté d'ailleurs.
+const MAX_FAILURES_IP = 50;
+const MAX_FAILURES_LOGIN = 100;
+const MAX_TRACKED = 10000;
 const failures = new Map();
 
-function lockedUntil(key) {
-  const entry = failures.get(key);
-  if (!entry || entry.count < MAX_FAILURES) return null;
-  if (entry.until > Date.now()) return entry.until;
-  failures.delete(key);
-  return null;
+// Une adresse IPv6 compte pour tout son réseau (/64), donné à un seul abonné.
+function network(ip = '') {
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1];
+  const [debut, fin] = ip.toLowerCase().split('::');
+  const gauche = debut ? debut.split(':') : [];
+  const droite = fin ? fin.split(':') : [];
+  const milieu = fin === undefined ? [] : Array(Math.max(0, 8 - gauche.length - droite.length)).fill('0');
+  return [...gauche, ...milieu, ...droite].slice(0, 4).join(':');
 }
 
-function recordFailure(key) {
-  const entry = failures.get(key) ?? { count: 0, until: 0 };
-  entry.count += 1;
-  if (entry.count >= MAX_FAILURES) {
-    entry.until = Date.now() + LOCK_MINUTES * 60 * 1000;
+const limitsFor = (login, ip) => [
+  [JSON.stringify([login, network(ip)]), MAX_FAILURES],
+  [`ip:${network(ip)}`, MAX_FAILURES_IP],
+  [`compte:${login}`, MAX_FAILURES_LOGIN],
+];
+
+function currentFailures(key) {
+  const entry = failures.get(key);
+  if (entry && entry.until <= Date.now()) {
+    failures.delete(key);
+    return null;
   }
-  failures.set(key, entry);
+  return entry ?? null;
+}
+
+const isLocked = (limits) =>
+  limits.some(([key, max]) => (currentFailures(key)?.count ?? 0) >= max);
+
+function recordFailure(limits) {
+  const until = Date.now() + LOCK_MINUTES * 60 * 1000;
+  if (failures.size > MAX_TRACKED) [...failures.keys()].forEach(currentFailures);
+  for (const [key, max] of limits) {
+    const entry = currentFailures(key) ?? { count: 0, until };
+    entry.count += 1;
+    if (entry.count === max) entry.until = until;
+    failures.set(key, entry);
+  }
+}
+
+// Connexion réussie : la tentative comptée d'avance est retirée.
+function forgetFailure(limits) {
+  failures.delete(limits[0][0]);
+  for (const [key] of limits.slice(1)) {
+    const entry = failures.get(key);
+    if (entry) entry.count -= 1;
+  }
 }
 
 const isSuperAdmin = (user) => user.role === SUPER_ADMIN_ROLE;
@@ -80,17 +117,20 @@ const sessionUser = (row, masques) =>
         modulesInterdits: masques,
       };
 
-async function login(pool, identifiant, motDePasse) {
+async function login(pool, identifiant, motDePasse, ip) {
   const key = normalizeLogin(identifiant);
   if (!key || typeof motDePasse !== 'string' || motDePasse === '') {
     throw new ApiError(400, 'Identifiant et mot de passe obligatoires.');
   }
-  if (lockedUntil(key)) {
+  const limits = limitsFor(key, ip);
+  if (isLocked(limits)) {
     throw new ApiError(
       429,
       `Trop de tentatives. Réessayez dans ${LOCK_MINUTES} minutes.`,
     );
   }
+  // Comptée avant la vérification : cent essais lancés ensemble ne passent pas.
+  recordFailure(limits);
   const { rows } = await pool.query(
     'SELECT * FROM utilisateurs WHERE lower(identifiant) = $1',
     [key],
@@ -101,10 +141,9 @@ async function login(pool, identifiant, motDePasse) {
     user?.mot_de_passe_hash ?? dummyHash,
   );
   if (!user || !valid) {
-    recordFailure(key);
     throw new ApiError(401, 'Identifiant ou mot de passe incorrect.');
   }
-  failures.delete(key);
+  forgetFailure(limits);
   const token = crypto.randomBytes(32).toString('base64url');
   await pool.query(
     `INSERT INTO sessions (jeton_hash, utilisateur_id, expire_le)

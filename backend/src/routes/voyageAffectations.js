@@ -30,6 +30,19 @@ const COLUMNS = `id, voyage_cle, module, agent_id, date_depart, plaque, transpor
   ${saisieSql('cree_le')} AS creation`;
 
 const isResponsable = (user) => isAdmin(user) || user.modules.includes(RESPONSABLE);
+// La Direction règle les factures des agents (Frontière, Bureau DD, Enquête).
+const DIRECTION_ROLES = ['Direction', 'Gérant', 'Comptable'];
+const isDirection = (user) =>
+  isAdmin(user) ||
+  DIRECTION_ROLES.includes(user.role) ||
+  user.modules.includes('Comptabilité');
+const voitTousLesVoyages = (user) => isResponsable(user) || isDirection(user);
+// Un agent ne touche qu'à ses voyages et à ceux sans agent désigné.
+function verifierAgent(user, agentId) {
+  if (agentId && agentId !== user.id && !voitTousLesVoyages(user)) {
+    throw forbidden('Ce travail est confié à un autre agent.');
+  }
+}
 
 const affectationJson = (r) => ({
   id: r.id,
@@ -108,10 +121,11 @@ function voyageAffectationsRouter(pool) {
       try {
         const id = text(req.params, 'id', { required: true, max: 120 });
         const { rows } = await pool.query(
-          'SELECT t1_image FROM voyage_affectations WHERE id = $1',
+          'SELECT t1_image, agent_id FROM voyage_affectations WHERE id = $1',
           [id],
         );
         if (!rows[0]) throw notFound('Affectation introuvable.');
+        verifierAgent(req.user, rows[0].agent_id);
         res.json({ image: rows[0].t1_image ?? null });
       } catch (error) {
         next(error);
@@ -140,11 +154,12 @@ function voyageAffectationsRouter(pool) {
         const version = b.version === undefined || b.version === null ? 0 : integer(b, 'version');
         const saved = await withTransaction(pool, async (client) => {
           const { rows } = await client.query(
-            `SELECT module, version, frais, statut, (t1_image IS NOT NULL) AS a_t1
+            `SELECT module, agent_id, version, frais, statut, (t1_image IS NOT NULL) AS a_t1
              FROM voyage_affectations WHERE id = $1 FOR UPDATE`,
             [id],
           );
           const existing = rows[0];
+          verifierAgent(user, existing?.agent_id);
           if (existing && existing.version !== version) {
             throw conflict(
               'Ce voyage a été modifié par un autre utilisateur. Rechargez la page pour récupérer la dernière version.',
@@ -276,4 +291,7 @@ module.exports = {
   FRAIS_PAR_MODULE,
   MODULES_VOYAGE,
   isResponsable,
+  isDirection,
+  voitTousLesVoyages,
+  verifierAgent,
 };

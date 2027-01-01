@@ -22,6 +22,7 @@ class _LoginPageState extends State<LoginPage> {
       // Connexion réussie : le navigateur peut proposer d'enregistrer les identifiants.
       TextInput.finishAutofillContext();
       _loadErpData(data);
+      unawaited(chargerPoliceSecours());
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(

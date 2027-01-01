@@ -32,6 +32,7 @@ const { caisseRouter, loadCaisse } = require('./routes/caisse');
 const { suiviLogistiqueRouter, loadSuivi } = require('./routes/suiviLogistique');
 const { administrationRouter } = require('./routes/administration');
 const { modulesRouter, loadModulesMasques } = require('./routes/modules');
+const { limiterDonnees } = require('./visibilite');
 
 function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
   const app = express();
@@ -44,6 +45,14 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+      'Strict-Transport-Security': 'max-age=31536000',
+    });
+    next();
+  });
   app.use(express.json({ limit: '5mb' }));
 
   app.use((req, res, next) => {
@@ -98,7 +107,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
 
   api.post('/auth/connexion', async (req, res, next) => {
     try {
-      res.json(await login(pool, req.body?.identifiant, req.body?.motDePasse));
+      res.json(await login(pool, req.body?.identifiant, req.body?.motDePasse, req.ip));
     } catch (error) {
       next(error);
     }
@@ -156,7 +165,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
         if (!vehiculesBy.has(v.transporteur_id)) vehiculesBy.set(v.transporteur_id, []);
         vehiculesBy.get(v.transporteur_id).push(v);
       }
-      res.json({
+      res.json(limiterDonnees(req.user, {
         utilisateur,
         modulesMasques,
         // L'administrateur ne voit pas les droits sur les modules masqués.
@@ -185,7 +194,7 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
         facturesGroupees,
         agentsVoyage: agents.rows.map((a) => ({ id: a.id, nom: a.nom, modules: a.modules })),
         dossiers,
-      });
+      }));
     } catch (error) {
       next(error);
     }
@@ -217,6 +226,13 @@ function createApp({ pool, corsOrigins = process.env.CORS_ORIGINS }) {
     const known = error instanceof ApiError ? error : fromDatabaseError(error);
     if (known) {
       return res.status(known.status).json({ error: known.message });
+    }
+
+    // Requête refusée avant nos routes (trop lourde, adresse mal formée…).
+    if (error.status >= 400 && error.status < 500) {
+      return res.status(error.status).json({
+        error: error.status === 413 ? 'Envoi trop lourd (5 Mo maximum).' : 'Requête invalide.',
+      });
     }
 
     console.error('Erreur API :', error);
