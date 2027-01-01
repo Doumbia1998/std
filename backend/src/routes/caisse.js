@@ -110,6 +110,15 @@ async function soldeCaisse(client, caisse) {
   return round(evenements(caisse, rows).reduce((s, e) => s + e.recette - e.depense, 0));
 }
 
+// Retirer de l'argent déjà ressorti rendrait le solde de la caisse négatif.
+async function verifierEncoreEnCaisse(client, caisse, montant) {
+  if (Number(montant) > (await soldeCaisse(client, caisse))) {
+    throw conflict(
+      `Une partie de cet argent est déjà sortie de la caisse ${caisse.toLowerCase()} : ce mouvement ne peut plus être annulé. Annulez d’abord les sorties.`,
+    );
+  }
+}
+
 async function journalDe(client, caisse) {
   const { rows } = await client.query('SELECT journal_code FROM caisses WHERE code = $1', [caisse]);
   const code = rows[0]?.journal_code;
@@ -401,20 +410,22 @@ async function annuler(client, id, user) {
       throw conflict("Cet encaissement est déjà imputé par la comptabilité : il ne peut plus être annulé.");
     }
     await verifierOuverte(client, PRINCIPALE, m.date);
+    await verifierEncoreEnCaisse(client, PRINCIPALE, m.montant);
   } else if (m.type === 'Paiement bon') {
     await verifierOuverte(client, DEPENSES, m.date);
   } else if (m.type === 'Alimentation') {
     await verifierOuverte(client, m.caisse, m.date);
     if (m.caisse_source) await verifierOuverte(client, m.caisse_source, m.date);
-    if (Number(m.montant) > (await soldeCaisse(client, m.caisse))) {
-      throw conflict('Une partie de cet argent est déjà sortie de la caisse : l’alimentation ne peut plus être annulée.');
-    }
+    await verifierEncoreEnCaisse(client, m.caisse, m.montant);
   } else {
     if (m.receptionne_le) {
       throw conflict('Ce virement est déjà réceptionné : il ne peut plus être annulé.');
     }
     await verifierOuverte(client, m.type === 'Approvisionnement' ? PRINCIPALE : DEPENSES, m.date);
-    if (m.type === 'Reversement') await verifierOuverte(client, PRINCIPALE, m.date);
+    if (m.type === 'Reversement') {
+      await verifierOuverte(client, PRINCIPALE, m.date);
+      await verifierEncoreEnCaisse(client, PRINCIPALE, m.montant);
+    }
   }
   await client.query('DELETE FROM caisse_mouvements WHERE id = $1', [id]);
   let version = null;

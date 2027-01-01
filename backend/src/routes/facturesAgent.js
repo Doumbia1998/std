@@ -1,7 +1,7 @@
 const express = require('express');
 const { withTransaction } = require('../db');
 const { badRequest, conflict, forbidden, notFound } = require('../errors');
-const { isAdmin, requireModule } = require('../auth');
+const { requireModule } = require('../auth');
 const {
   text,
   optionalRef,
@@ -13,14 +13,7 @@ const {
   sqlDateToFr,
   sqlDateTimeToFr,
 } = require('../format');
-const { MODULES_VOYAGE } = require('./voyageAffectations');
-
-// La Direction règle les factures des agents (Frontière, Bureau DD, Enquête).
-const DIRECTION_ROLES = ['Direction', 'Gérant', 'Comptable'];
-const isDirection = (user) =>
-  isAdmin(user) ||
-  DIRECTION_ROLES.includes(user.role) ||
-  user.modules.includes('Comptabilité');
+const { MODULES_VOYAGE, isDirection, verifierAgent } = require('./voyageAffectations');
 
 const round = (value) => Math.round(value * 100) / 100;
 const saisieSql = (column) =>
@@ -105,10 +98,11 @@ function parseFacture(b) {
 
 async function saveFacture(client, id, f, user) {
   const { rows } = await client.query(
-    'SELECT version, module FROM factures_agent WHERE id = $1 FOR UPDATE',
+    'SELECT version, module, agent_id FROM factures_agent WHERE id = $1 FOR UPDATE',
     [id],
   );
   const existing = rows[0];
+  verifierAgent(user, existing?.agent_id);
   if (existing && existing.version !== f.version) {
     throw conflict('Cette facture a été modifiée par un autre utilisateur. Rechargez la page.');
   }
@@ -136,12 +130,13 @@ async function saveFacture(client, id, f, user) {
   }
   // Les saisies facturées : du module, validées, pas déjà sur une autre facture.
   const { rows: lines } = await client.query(
-    `SELECT id, module, statut, total, facture_id FROM voyage_affectations
+    `SELECT id, module, agent_id, statut, total, facture_id FROM voyage_affectations
      WHERE id = ANY($1::text[]) FOR UPDATE`,
     [f.affectations],
   );
   if (lines.length !== f.affectations.length) throw badRequest('Une saisie de voyage est introuvable.');
   for (const l of lines) {
+    verifierAgent(user, l.agent_id);
     if (l.module !== f.module) throw badRequest('Toutes les saisies doivent être du même module.');
     if (l.statut !== 'Validé') throw badRequest('Seules les saisies validées peuvent être facturées.');
     if (l.facture_id && l.facture_id !== id) {
@@ -226,12 +221,13 @@ function facturesAgentRouter(pool) {
       const id = text(req.params, 'id', { required: true, max: 120 });
       await withTransaction(pool, async (client) => {
         const { rows } = await client.query(
-          `SELECT module, (SELECT count(*) FROM facture_agent_reglements WHERE facture_id = $1)::int AS n
+          `SELECT module, agent_id, (SELECT count(*) FROM facture_agent_reglements WHERE facture_id = $1)::int AS n
            FROM factures_agent WHERE id = $1`,
           [id],
         );
         if (!rows[0]) throw notFound('Facture introuvable.');
         if (!canUse(req.user, rows[0].module)) throw forbidden('Accès refusé.');
+        verifierAgent(req.user, rows[0].agent_id);
         if (rows[0].n > 0) throw conflict('Cette facture a des règlements : elle ne peut pas être supprimée.');
         await client.query('DELETE FROM factures_agent WHERE id = $1', [id]);
       });

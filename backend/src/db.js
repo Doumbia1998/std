@@ -8,7 +8,7 @@ types.setTypeParser(1700, (value) => Number(value));
 
 function createPool(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) return null;
-  return new Pool({
+  const pool = new Pool({
     connectionString,
     connectionTimeoutMillis: 5000,
     max: 10,
@@ -17,6 +17,9 @@ function createPool(connectionString = process.env.DATABASE_URL) {
         ? { rejectUnauthorized: true }
         : undefined,
   });
+  // Sans cela, une coupure de la base arrête toute l'API.
+  pool.on('error', (error) => console.error('Connexion à la base perdue :', error.message));
+  return pool;
 }
 
 async function withTransaction(pool, work) {
