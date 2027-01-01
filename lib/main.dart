@@ -38,6 +38,7 @@ part 'pages/facture_transporteur_page.dart';
 part 'pages/frais_avances.dart';
 part 'pages/frais_caisse_pages.dart';
 part 'pages/journal_saisie_page.dart';
+part 'pages/login_page.dart';
 part 'pages/tableau_de_bord_page.dart';
 part 'pages/modules_masques_page.dart';
 part 'pages/reglements_page.dart';
@@ -335,259 +336,6 @@ class TransitTrackerApp extends StatelessWidget {
         fontFamily: 'Roboto',
       ),
       home: const LoginPage(),
-    );
-  }
-}
-
-// --- PAGE DE CONNEXION OPTIMISÉE WEB ---
-
-class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
-
-  @override
-  State<LoginPage> createState() => _LoginPageState();
-}
-
-class _LoginPageState extends State<LoginPage> {
-  final _userCtrl = TextEditingController();
-  final _passCtrl = TextEditingController();
-  bool _obscure = true;
-  bool _loading = false;
-
-  Future<void> _login() async {
-    if (_loading) return;
-    setState(() => _loading = true);
-    try {
-      final data = await erpBackend.login(_userCtrl.text, _passCtrl.text);
-      if (!mounted) return;
-      // Connexion réussie : le navigateur peut proposer d'enregistrer les identifiants.
-      TextInput.finishAutofillContext();
-      _loadErpData(data);
-      unawaited(chargerPoliceSecours());
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => MainNavigationPage(
-            userDisplayName: data.user.name,
-            userRole: data.user.role,
-            authorizedModules: data.user.accessModules,
-          ),
-        ),
-      );
-    } on ErpBackendException catch (error) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.message),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF1A237E), Color(0xFF3949AB)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: Column(
-          children: [
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 450),
-                    child: Padding(
-                      padding: const EdgeInsets.all(24.0),
-                      child: Card(
-                        elevation: 15,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(25),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 30,
-                            vertical: 30,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Image.asset(
-                                'assets/logo.png',
-                                height: 150,
-                                semanticLabel: 'Sylla Transit Dakar',
-                                errorBuilder: (context, error, stackTrace) =>
-                                    const Icon(
-                                      Icons.local_shipping_rounded,
-                                      size: 80,
-                                      color: Color(0xFF1A237E),
-                                    ),
-                              ),
-                              const SizedBox(height: 15),
-                              const Text(
-                                "ESPACE GESTION",
-                                style: TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF1A237E),
-                                  letterSpacing: 1.2,
-                                ),
-                              ),
-                              const Text(
-                                "SYLLA TRANSIT DAKAR",
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.grey,
-                                ),
-                              ),
-                              const SizedBox(height: 30),
-                              // Le navigateur propose d'enregistrer puis remplit
-                              // automatiquement l'identifiant et le mot de passe.
-                              AutofillGroup(
-                                child: Column(
-                                  children: [
-                                    TextField(
-                                      controller: _userCtrl,
-                                      autofillHints: const [
-                                        AutofillHints.username,
-                                      ],
-                                      textInputAction: TextInputAction.next,
-                                      decoration: InputDecoration(
-                                        labelText: "Utilisateur",
-                                        prefixIcon: const Icon(
-                                          Icons.person_outline,
-                                        ),
-                                        filled: true,
-                                        fillColor: Colors.grey[50],
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            15,
-                                          ),
-                                          borderSide: BorderSide(
-                                            color: Colors.grey.shade300,
-                                          ),
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            15,
-                                          ),
-                                          borderSide: const BorderSide(
-                                            color: Color(0xFF1A237E),
-                                            width: 2,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 20),
-                                    TextField(
-                                      controller: _passCtrl,
-                                      obscureText: _obscure,
-                                      autofillHints: const [
-                                        AutofillHints.password,
-                                      ],
-                                      onSubmitted: (_) => _login(),
-                                      decoration: InputDecoration(
-                                        labelText: "Mot de passe",
-                                        prefixIcon: const Icon(
-                                          Icons.lock_outline,
-                                        ),
-                                        suffixIcon: IconButton(
-                                          icon: Icon(
-                                            _obscure
-                                                ? Icons.visibility_off
-                                                : Icons.visibility,
-                                          ),
-                                          onPressed: () => setState(
-                                            () => _obscure = !_obscure,
-                                          ),
-                                        ),
-                                        filled: true,
-                                        fillColor: Colors.grey[50],
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            15,
-                                          ),
-                                          borderSide: BorderSide(
-                                            color: Colors.grey.shade300,
-                                          ),
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            15,
-                                          ),
-                                          borderSide: const BorderSide(
-                                            color: Color(0xFF1A237E),
-                                            width: 2,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 35),
-                              SizedBox(
-                                width: double.infinity,
-                                height: 55,
-                                child: ElevatedButton(
-                                  onPressed: _login,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF1A237E),
-                                    foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(15),
-                                    ),
-                                    elevation: 5,
-                                  ),
-                                  child: _loading
-                                      ? const SizedBox.square(
-                                          dimension: 24,
-                                          child: CircularProgressIndicator(
-                                            color: Colors.white,
-                                            strokeWidth: 3,
-                                          ),
-                                        )
-                                      : const Text(
-                                          "SE CONNECTER",
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SafeArea(
-              top: false,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: Text(
-                  mentionMld,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -5033,6 +4781,7 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
   Future<void> _printInvoice() async {
     final isProvider = !_isClient;
     final pdf = pw.Document();
+    final logo = _isClient ? await _loadPdfLogo() : null;
     final recipient = isProvider
         ? (_selectedPrestataire?.entreprise ??
               widget.dossier.prestataire?.entreprise ??
@@ -5049,29 +4798,35 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
               color: isProvider ? PdfColors.teal900 : PdfColors.indigo900,
               borderRadius: pw.BorderRadius.circular(8),
             ),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
+            child: pw.Row(
+              mainAxisSize: pw.MainAxisSize.min,
               children: [
-                pw.Text(
-                  'SYLLA TRANSIT DAKAR',
-                  style: pw.TextStyle(
-                    color: PdfColors.white,
-                    fontSize: 18,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 4),
-                pw.Text(
-                  switch (widget.kind) {
-                    DossierInvoiceKind.client => 'FACTURE CLIENT',
-                    DossierInvoiceKind.provider => 'FACTURE PRESTATAIRE',
-                    DossierInvoiceKind.forwarder => 'FACTURE TRANSITAIRE',
-                    DossierInvoiceKind.carrier => 'FACTURE TRANSPORTEUR',
-                  },
-                  style: const pw.TextStyle(
-                    color: PdfColors.white,
-                    fontSize: 13,
-                  ),
+                if (logo != null) _pdfLogoBandeau(logo),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'SYLLA TRANSIT DAKAR',
+                      style: pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 18,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 4),
+                    pw.Text(
+                      switch (widget.kind) {
+                        DossierInvoiceKind.client => 'FACTURE CLIENT',
+                        DossierInvoiceKind.provider => 'FACTURE PRESTATAIRE',
+                        DossierInvoiceKind.forwarder => 'FACTURE TRANSITAIRE',
+                        DossierInvoiceKind.carrier => 'FACTURE TRANSPORTEUR',
+                      },
+                      style: const pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
