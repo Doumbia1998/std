@@ -57,10 +57,14 @@ pw.Widget _pdfHeader(
   String reference,
   String date, {
   pw.MemoryImage? logo,
+  PdfColor? couleur,
 }) => pw.Container(
   padding: const pw.EdgeInsets.all(14),
   decoration: pw.BoxDecoration(
-    gradient: const pw.LinearGradient(colors: [_pdfPrimary, _pdfAccent]),
+    color: couleur,
+    gradient: couleur == null
+        ? const pw.LinearGradient(colors: [_pdfPrimary, _pdfAccent])
+        : null,
     borderRadius: pw.BorderRadius.circular(8),
   ),
   child: pw.Row(
@@ -158,6 +162,7 @@ pw.Widget _pdfTable(
   List<List<String>> rows, {
   Set<int> numericColumns = const {},
   double fontSize = 9,
+  PdfColor couleur = _pdfPrimary,
 }) => pw.TableHelper.fromTextArray(
   headers: headers,
   data: rows,
@@ -166,7 +171,7 @@ pw.Widget _pdfTable(
     fontWeight: pw.FontWeight.bold,
     fontSize: fontSize,
   ),
-  headerDecoration: const pw.BoxDecoration(color: _pdfPrimary),
+  headerDecoration: pw.BoxDecoration(color: couleur),
   cellStyle: pw.TextStyle(fontSize: fontSize),
   cellPadding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
   oddRowDecoration: const pw.BoxDecoration(color: _pdfLight),
@@ -176,13 +181,16 @@ pw.Widget _pdfTable(
   border: null,
 );
 
-pw.Widget _pdfTotals(List<(String, String)> totals) => pw.Align(
+pw.Widget _pdfTotals(
+  List<(String, String)> totals, {
+  PdfColor couleur = _pdfPrimary,
+}) => pw.Align(
   alignment: pw.Alignment.centerRight,
   child: pw.Container(
     width: 230,
     padding: const pw.EdgeInsets.all(10),
     decoration: pw.BoxDecoration(
-      border: pw.Border.all(color: _pdfPrimary, width: 1.2),
+      border: pw.Border.all(color: couleur, width: 1.2),
       borderRadius: pw.BorderRadius.circular(6),
     ),
     child: pw.Column(
@@ -306,6 +314,7 @@ Future<void> _printClientInvoice(TransitDossier d, PdfPageFormat format) async {
         invoice.reference,
         invoice.dateEmission,
         logo: logo,
+        couleur: couleurFacture,
       ),
       pw.SizedBox(height: 12),
       _pdfInfoGrid([
@@ -338,9 +347,12 @@ Future<void> _printClientInvoice(TransitDossier d, PdfPageFormat format) async {
             ],
         ],
         numericColumns: {4},
+        couleur: couleurFacture,
       ),
       pw.SizedBox(height: 12),
-      _pdfTotals([('TOTAL TTC', '${formatCurrency(invoice.montant)} FCFA')]),
+      _pdfTotals([
+        ('TOTAL TTC', '${formatCurrency(invoice.montant)} FCFA'),
+      ], couleur: couleurFacture),
       if (invoice.observations.isNotEmpty) ...[
         pw.SizedBox(height: 12),
         pw.Text(

@@ -4795,7 +4795,7 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
           pw.Container(
             padding: const pw.EdgeInsets.all(16),
             decoration: pw.BoxDecoration(
-              color: isProvider ? PdfColors.teal900 : PdfColors.indigo900,
+              color: isProvider ? PdfColors.teal900 : couleurFacture,
               borderRadius: pw.BorderRadius.circular(8),
             ),
             child: pw.Row(
@@ -4862,9 +4862,7 @@ class _DossierInvoiceDetailPageState extends State<DossierInvoiceDetailPage> {
                 fontWeight: pw.FontWeight.bold,
                 color: PdfColors.white,
               ),
-              headerDecoration: const pw.BoxDecoration(
-                color: PdfColors.indigo800,
-              ),
+              headerDecoration: const pw.BoxDecoration(color: couleurFacture),
               cellPadding: const pw.EdgeInsets.all(7),
             )
           else
