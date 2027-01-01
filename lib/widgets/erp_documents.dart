@@ -41,19 +41,34 @@ Future<void> _exportGrid<T>(
   rows: [for (final row in rows) columns.map((c) => c.value(row)).toList()],
 );
 
+// Logo sur fond blanc, lisible dans les bandeaux de couleur.
+pw.Widget _pdfLogoBandeau(pw.MemoryImage logo) => pw.Container(
+  margin: const pw.EdgeInsets.only(right: 12),
+  padding: const pw.EdgeInsets.all(5),
+  decoration: pw.BoxDecoration(
+    color: PdfColors.white,
+    borderRadius: pw.BorderRadius.circular(6),
+  ),
+  child: pw.Image(logo, height: 52),
+);
+
 pw.Widget _pdfHeader(
   String title,
   String reference,
-  String date,
-) => pw.Container(
+  String date, {
+  pw.MemoryImage? logo,
+}) => pw.Container(
   padding: const pw.EdgeInsets.all(14),
   decoration: pw.BoxDecoration(
     gradient: const pw.LinearGradient(colors: [_pdfPrimary, _pdfAccent]),
     borderRadius: pw.BorderRadius.circular(8),
   ),
   child: pw.Row(
-    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    crossAxisAlignment: logo == null
+        ? pw.CrossAxisAlignment.start
+        : pw.CrossAxisAlignment.center,
     children: [
+      if (logo != null) _pdfLogoBandeau(logo),
       pw.Expanded(
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -279,13 +294,19 @@ Future<void> _printDossier(TransitDossier d, PdfPageFormat format) =>
       ],
     );
 
-Future<void> _printClientInvoice(TransitDossier d, PdfPageFormat format) {
+Future<void> _printClientInvoice(TransitDossier d, PdfPageFormat format) async {
+  final logo = await _loadPdfLogo();
   final invoice = d.factureClient;
   return _printDocument(
     'Facture ${invoice.reference}',
     format,
     () => [
-      _pdfHeader('FACTURE CLIENT', invoice.reference, invoice.dateEmission),
+      _pdfHeader(
+        'FACTURE CLIENT',
+        invoice.reference,
+        invoice.dateEmission,
+        logo: logo,
+      ),
       pw.SizedBox(height: 12),
       _pdfInfoGrid([
         ('Client', d.client.nom),
