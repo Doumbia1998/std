@@ -300,12 +300,30 @@ async function saveOperations(client, dossierId, operations, author) {
      FROM dossier_operations WHERE dossier_id = $1`,
     [dossierId],
   );
+  // Règlements encaissés par la caisse : le reçu, puis son imputation (« reçu-i1 »…).
+  const { rows: caisse } = await client.query(
+    `SELECT o.uid FROM dossier_operations o
+     WHERE o.dossier_id = $1 AND EXISTS (
+       SELECT 1 FROM caisse_mouvements m
+       WHERE m.type = 'Encaissement' AND (
+         (m.dossier_id = o.dossier_id AND m.operation_uid = o.uid)
+         OR (m.impute_le IS NOT NULL AND starts_with(o.uid, m.id || '-i'))
+       )
+     )`,
+    [dossierId],
+  );
+  const encaisses = new Set(caisse.map((r) => r.uid));
   const incoming = new Map(operations.map((o) => [o.id, o]));
   const known = new Set();
   for (const row of existing) {
     known.add(row.uid);
     const next = incoming.get(row.uid);
     if (!next) {
+      if (encaisses.has(row.uid)) {
+        throw conflict(
+          'Ce règlement a été encaissé par la caisse : il ne peut pas être supprimé depuis le dossier. Annulez l’encaissement dans la caisse.',
+        );
+      }
       await client.query(
         'DELETE FROM dossier_operations WHERE dossier_id = $1 AND uid = $2',
         [dossierId, row.uid],

@@ -20,7 +20,9 @@ const saisieSql = (column) =>
 // Les mouvements de caisse sont datés du jour (heure du Mali = UTC).
 const today = () => new Date().toISOString().slice(0, 10);
 const tomorrow = () => new Date(Date.now() + 864e5).toISOString().slice(0, 10);
-const nowSql = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+// Sans les secondes : l'écran ne les renvoie pas, et le dossier refuserait ensuite
+// tout enregistrement en croyant le règlement modifié.
+const nowSql = () => `${new Date().toISOString().slice(0, 16).replace('T', ' ')}:00`;
 const recu = (numero) => `RC-${String(numero).padStart(5, '0')}`;
 
 // La caissière des dépenses ne fait pas d'encaissement, et inversement.

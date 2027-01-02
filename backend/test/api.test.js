@@ -1684,3 +1684,46 @@ test('malformed requests get a clear answer, never an internal error', async () 
   const lourd = await call('POST', '/auth/connexion', { identifiant: 'a'.repeat(6e6) }, null);
   assert.equal(lourd.status, 413);
 });
+
+test('a payment collected by the cash desk cannot be removed from the dossier', async () => {
+  await call('PUT', '/clients/prot-client', { nom: 'Client règlement' });
+  const facture = (kind) => ({
+    ...emptyInvoice('prot', kind, `PROT-${kind}`),
+    ...(kind === 'client' ? { montant: 1000, statut: 'Clôturée', dateEmission: '01/01/2027' } : {}),
+  });
+  const base = dossierBody({
+    numDossier: 'PROT-1',
+    clientId: 'prot-client',
+    prestataireId: '',
+    factures: Object.fromEntries(['client', 'provider', 'forwarder', 'carrier'].map((k) => [k, facture(k)])),
+  });
+  assert.equal((await call('PUT', '/dossiers/prot', base)).status, 200);
+  const lire = async () => (await call('GET', '/donnees')).body.dossiers.find((d) => d.id === 'prot');
+  const enregistrer = async (operations) =>
+    (await call('PUT', '/dossiers/prot', { ...base, version: (await lire()).version, operations })).status;
+
+  const encaisse = { id: 'prot-e', dossierId: 'prot', statut: 'Commencement', montant: 400 };
+  assert.equal((await call('POST', '/caisse/encaissements', encaisse)).status, 200);
+  const recu = (await lire()).operations;
+  assert.equal(await enregistrer([]), 409);
+  assert.equal(await enregistrer(recu), 200);
+
+  // Un règlement saisi à la main reste supprimable ; celui de la caisse, non.
+  const manuel = { ...recu[0], id: 'prot-manuel', titre: 'Virement', montant: 100 };
+  assert.equal(await enregistrer([...recu, manuel]), 200);
+  assert.equal(await enregistrer([manuel]), 409);
+  assert.equal(await enregistrer(recu), 200);
+
+  // Après l'imputation par la comptabilité aussi.
+  const imputation = await call('POST', '/caisse/encaissements/prot-e/imputation', {
+    imputations: [{ dossierId: 'prot', montant: 400 }],
+  });
+  assert.equal(imputation.status, 200);
+  assert.equal(await enregistrer([]), 409);
+  assert.equal(await enregistrer((await lire()).operations), 200);
+
+  // Une annulation depuis la caisse retire toujours le règlement du dossier.
+  assert.equal((await call('POST', '/caisse/encaissements', { ...encaisse, id: 'prot-f', montant: 50 })).status, 200);
+  assert.equal((await call('DELETE', '/caisse/mouvements/prot-f')).status, 200);
+  assert.deepEqual((await lire()).operations.map((o) => o.id), ['prot-e-i1']);
+});
