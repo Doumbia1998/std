@@ -1704,6 +1704,8 @@ test('a payment collected by the cash desk cannot be removed from the dossier', 
 
   const encaisse = { id: 'prot-e', dossierId: 'prot', statut: 'Commencement', montant: 400 };
   assert.equal((await call('POST', '/caisse/encaissements', encaisse)).status, 200);
+  // Les anciens reçus ont été enregistrés avec les secondes.
+  await pool.query("UPDATE dossier_operations SET date = date + interval '37 seconds' WHERE uid = 'prot-e'");
   const recu = (await lire()).operations;
   assert.equal(await enregistrer([]), 409);
   assert.equal(await enregistrer(recu), 200);

@@ -284,10 +284,11 @@ function parseDossier(b) {
   };
 }
 
+// À la minute près : l'écran ne renvoie pas les secondes des anciens reçus de caisse.
 const sameMovement = (row, next) =>
   row.titre === next.titre &&
   row.montant === next.montant &&
-  row.date === next.date &&
+  row.date.slice(0, 16) === next.date.slice(0, 16) &&
   (row.type === undefined || row.type === next.type);
 
 // --- Écriture ---
